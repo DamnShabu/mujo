@@ -15,12 +15,13 @@
       # local .flatpak bundle, which has no URL to install from.
       packages = [
         "dev.zed.Zed"
+        "org.prismlauncher.PrismLauncher"
         "org.videolan.VLC"
       ];
 
       # Every Flatpak renders with the Mesa in its runtime's GL extension
       # (org.freedesktop.Platform.GL.default), not the host's: Steam, every
-      # Proton game draws through it. nix-flatpak
+      # Proton game and Prism draw through it. nix-flatpak
       # installs but never updates unless told to, so that driver only moved
       # when someone ran `flatpak update` by hand, and otherwise missed every
       # RADV/radeonsi fix since install day. This timer (weekly, nix-flatpak's default) keeps the apps,
