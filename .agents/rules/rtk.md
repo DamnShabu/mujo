@@ -1,7 +1,7 @@
 # RTK — Rust Token Killer
 
 **Usage**: Token-optimized CLI proxy for shell commands. Applies to every agent that
-reads `.agents/rules/` — Claude Code, Antigravity and opencode alike.
+reads `.agents/rules/` — Claude Code.
 
 ## Rule
 

@@ -18,9 +18,5 @@
         };
       };
     };
-
-    persistence.data.directories = [
-      ".var/app/dev.vencord.Vesktop"
-    ];
   };
 }

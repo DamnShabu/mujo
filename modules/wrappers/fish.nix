@@ -12,7 +12,7 @@
       # fish
       ''
         # -------------------------------------------------------------------------
-        # Theme & Prompt (Mūjō — dynamic palette synced with quickshell)
+        # Theme & Prompt (palette written by matugen from the wallpaper)
         # -------------------------------------------------------------------------
         if test -f "$HOME/.config/quickshell/fish-theme.fish"
             source "$HOME/.config/quickshell/fish-theme.fish"
@@ -157,23 +157,6 @@
 
         set -g fish_greeting
 
-        function cf --wraps=cutefetch --description="Cute fetch"
-            if test (count $argv) -eq 0
-                command cutefetch -r
-            else
-                command cutefetch $argv
-            end
-        end
-
-        if status is-interactive
-            and test -z "$NVIM"
-            and test -z "$INSIDE_EMACS"
-            if type -q cutefetch
-                cutefetch -r
-            else if type -q cf
-                cf -r
-            end
-        end
         set -gx PATH $HOME/.local/bin $PATH
 
         ${lib.getExe pkgs.zoxide} init fish | source
@@ -258,16 +241,6 @@
         abbr -a nb 'nix build'
         abbr -a nd 'nix develop'
         abbr -a ns 'nix-shell -p'
-        abbr -a npr 'nix run .#sandbox'
-
-        # Quickshell & Mujō Desktop
-        abbr -a qsb 'qs -p ./quickshell/bar/shell.qml'
-        abbr -a qsk 'qs kill -i'
-        abbr -a mj 'mujo'
-        abbr -a mjs 'mujo settings'
-        abbr -a mjt 'mujo theme'
-        abbr -a mjts 'mujo theme set'
-        abbr -a mjta 'mujo theme accent'
 
         # Git
         abbr -a g 'git'
@@ -299,7 +272,7 @@
         abbr -a gstl 'git stash list'
         abbr -a lg 'lazygit'
 
-        # Modern CLI tools (eza, dust, ripgrep, cutefetch)
+        # Modern CLI tools (eza, dust, ripgrep)
         abbr -a l 'eza -lh --group-directories-first --icons'
         abbr -a ll 'eza -lah --group-directories-first --icons'
         abbr -a la 'eza -a --group-directories-first --icons'
@@ -307,8 +280,6 @@
         abbr -a ltt 'eza --tree --level=3 --icons'
         abbr -a rg 'rg --smart-case'
         abbr -a du 'dust'
-        abbr -a cf 'cutefetch -r'
-        abbr -a ff 'cutefetch -r'
 
         # Systemd & Journalctl
         abbr -a sc 'systemctl'

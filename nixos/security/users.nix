@@ -15,9 +15,9 @@
         #
         # log_input/log_output is deliberately absent. It transcribes every sudo
         # session to /var/log/sudo-io, which impermanence persists, so any
-        # password typed at a nested prompt, any token pasted into an editor and
-        # any vault content read under sudo would land in plaintext on
-        # unencrypted disk -- the exact leak docs/privacy-model.md forbids.
+        # password typed at a nested prompt and any token pasted into an editor
+        # under sudo would land in plaintext on unencrypted disk -- the exact leak
+        # docs/privacy-model.md forbids.
         extraConfig = ''
           Defaults timestamp_timeout=5
           Defaults passwd_tries=3

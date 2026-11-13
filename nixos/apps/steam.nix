@@ -8,13 +8,19 @@
   in {
     services.flatpak.packages = ["com.valvesoftware.Steam"];
 
+    # Lets launch options escape to the host with `flatpak-spawn --host`;
+    # WFHelper has to run there (see gaming.nix). This is a full sandbox
+    # escape for Steam. Warframe's launch options:
+    #   flatpak-spawn --host /run/current-system/sw/bin/wfhelper & %command%
+    services.flatpak.overrides."com.valvesoftware.Steam".Context.talk-names = ["org.freedesktop.Flatpak"];
+
     hardware.steam-hardware.enable = true;
 
     # Flatpak isolates Steam into ~/.var/app/com.valvesoftware.Steam/.steam.
     # Host tools using the Steamworks SDK (such as skwd-deck-steamworks / skwd-steam)
     # locate the running client via ~/.steam/sdk64/steamclient.so and ~/.steam/steam.pipe.
     system.activationScripts.steamFlatpakCompat = lib.stringAfter ["users"] ''
-      USER_HOME="/home/${user}"
+      USER_HOME="${config.preferences.user.home}"
       STEAM_FLATPAK="$USER_HOME/.var/app/com.valvesoftware.Steam/.steam"
       mkdir -p "$STEAM_FLATPAK"
       # Only the directories mkdir may just have created. This was `chown -R`

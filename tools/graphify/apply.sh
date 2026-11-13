@@ -77,8 +77,8 @@ EOF
 # 4. verify against a real nix + qml file
 REPO="$(git -C "$SRC_DIR/../.." rev-parse --show-toplevel 2>/dev/null || echo "$SRC_DIR/../..")"
 NIX_FILE=$(find "$REPO/nixos" -name '*.nix' | head -1)
-QML_FILE=$(find "$REPO/quickshell" -name '*.qml' | head -1)
-"$HOME/.local/share/uv/tools/graphifyy/bin/python" - "$NIX_FILE" "$QML_FILE" <<'EOF'
+QML_FILE=$(find "$REPO" -name '*.qml' -not -path '*/.git/*' | head -1)
+"$HOME/.local/share/uv/tools/graphifyy/bin/python" - "$NIX_FILE" ${QML_FILE:+"$QML_FILE"} <<'EOF'
 import sys
 from pathlib import Path
 from graphify.extract import extract

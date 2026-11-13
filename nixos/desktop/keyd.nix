@@ -1,12 +1,8 @@
 {...}: {
-  # Tap-Super opens the ambxst launcher.
+  # Tap-Super opens Marea's finder.
   #
-  # ambxst's own default for this (axctl.toml keybind 0) is Hyprland's
-  # `bindr SUPER, Super_L` — fire on *release* of the bare modifier. niri has no
-  # release binds, so axctl skips that bind outright (see the "Skipped binds"
-  # note it writes into ~/.local/share/ambxst/niri.kdl), and binding `Super_L`
-  # in niri directly is not a substitute: niri fires on press, so every
-  # Mod+<key> combo would pop the launcher first.
+  # niri has no release binds, and binding `Super_L` in niri directly fires on
+  # press, so every Mod+<key> combo would pop the finder first.
   #
   # keyd solves it below libinput instead: hold leftmeta = Super as usual, tap
   # it = KEY_F13, which nothing else in this config uses. xkb gives that keycode

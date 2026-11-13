@@ -1,0 +1,18 @@
+--- a/src/server/mod.rs
++++ b/src/server/mod.rs
+@@ -361,6 +361,15 @@
+     globals: impl IntoIterator<Item = &'a Global>,
+ ) {
+     for global in globals {
++        // Mirror only the first wl_seat. Xwayland folds every seat into one
++        // core pointer, so a later one (niri's agent seat) takes the cursor
++        // image and the clipboard away from the user's seat.
++        if global.interface == WlSeat::interface().name
++            && globals_map.values().any(|(g, _)| g.interface == global.interface)
++        {
++            continue;
++        }
++
+         macro_rules! server_global {
+             ($($global:ty),+) => {
+                 match global.interface {

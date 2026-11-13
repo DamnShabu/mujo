@@ -61,7 +61,7 @@
       hjem = {
         users."${user}" = {
           enable = true;
-          directory = "/home/${user}";
+          directory = config.preferences.user.home;
           user = "${user}";
 
           files = {

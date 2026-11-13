@@ -4,8 +4,7 @@
     # (the Settings app's JSON). A second mkDefault here made any change there
     # a "conflicting definition values" build failure.
 
-    # Wired-only (eno1): networkd DHCP replaces NetworkManager. Explicit false
-    # because the ambxst module sets networkmanager.enable via mkDefault.
+    # Wired-only (eno1): networkd DHCP replaces NetworkManager.
     networkmanager.enable = false;
     useNetworkd = true;
     useDHCP = true;

@@ -31,7 +31,6 @@ Logs represent a major vector for accidental secret leakage:
 1. **Bounded Storage**: System journal size is capped at 200 MB (`SystemMaxUse=200M`) to prevent disk bloat on persistent storage and minimize the window of observable historical logs.
 2. **Sensitive Data Redaction**:
    - Authentication tokens, passwords, and private key content must never be passed via CLI arguments (which appear in process lists and logs).
-   - Vault paths and temporary unlock tokens are kept in volatile memory (`/run`) only.
 
 ---
 
@@ -39,7 +38,7 @@ Logs represent a major vector for accidental secret leakage:
 
 Core dumps can unintentionally capture full process memory containing decrypted passwords, session cookies, and private cryptographic keys:
 - **Core Dump Storage**: System-wide core dump persistence to disk is disabled (`Storage=none` or strictly in-memory transient).
-- **Sensitive Process Dumps**: Critical security processes (vault manager, password prompt, SSH agent) enable `PR_SET_DUMPABLE=0` to block memory dumps and ptrace attachments even during catastrophic termination.
+- **Sensitive Process Dumps**: Critical security processes (password prompt, SSH agent) enable `PR_SET_DUMPABLE=0` to block memory dumps and ptrace attachments even during catastrophic termination.
 
 ---
 
@@ -80,17 +79,12 @@ has no per-network stable MAC policy, so the wired NIC uses its factory address.
 - **Telemetry blocking (§1, §2.1).** Nothing in this repo sets an analytics
   opt-out, and there is no package-manager analytics to opt out of — Nix does
   not report usage. The claim is not merely unimplemented, it points the wrong
-  way: the five agent CLIs this configuration installs (`nixos/apps/claude-code.nix`,
-  `opencode.nix`, `antigravity-cli.nix`, `antigravity-ide.nix`, and whatever
-  `ai.agentCommand` names) each report usage to their own vendor, and the repo
-  does not suppress it. `quickshell/bar/llm-usage.sh` reads the local state
-  those tools keep; it does not stop them talking. Treat agent use as
-  attributable.
+  way: the agent CLI this configuration installs (`nixos/apps/claude-code.nix`)
+  reports usage to its vendor, and the repo does not suppress it. Treat agent use as attributable.
 
-- **Browser privacy tiers (§2.2).** Zen ships as a Flatpak here, so its profile
-  is not declaratively managed; what *is* enforced is the Flatpak filesystem
-  override in `nixos/apps/zen.nix`, which is the control that matters more. The
+- **Browser privacy tiers (§2.2).** Helium (`nixos/apps/helium.nix`) is the only
+  browser; it runs unsandboxed and its profile is not declaratively managed. The
   everyday/anonymous profile split is not built.
-- **Per-process dump suppression (§4).** `PR_SET_DUMPABLE=0` on the vault
-  manager and prompter is not wired; system-wide core dump storage is handled in
+- **Per-process dump suppression (§4).** `PR_SET_DUMPABLE=0` on the
+  prompter is not wired; system-wide core dump storage is handled in
   `nixos/security/storage.nix`.

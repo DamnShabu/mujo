@@ -51,8 +51,6 @@
                 "/etc/nixos"
                 "/var/log"
                 "/var/lib/nixos"
-
-                "/var/lib/zerotier-one"
               ]
               ++ cfg.directories;
             files =

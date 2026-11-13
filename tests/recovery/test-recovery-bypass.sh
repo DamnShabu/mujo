@@ -26,7 +26,7 @@ else
   fail "emergency.service is missing — a failed mount would have no console to diagnose from"
 fi
 
-# 3. Hibernation writes the contents of RAM, unlocked vault included, to swap.
+# 3. Hibernation writes the contents of RAM, unlocked keyring included, to swap.
 if grep -qw nohibernate /proc/cmdline; then
   pass "hibernation is disabled on the kernel command line"
 else
@@ -53,7 +53,7 @@ else
 fi
 
 # 5. Kernel lockdown, when the boot chain is signed, is what stops root from
-#    reading the vault key straight out of kernel memory.
+#    reading keys straight out of kernel memory.
 if [ -r /sys/kernel/security/lockdown ]; then
   mode=$(sed -n 's/.*\[\(.*\)\].*/\1/p' /sys/kernel/security/lockdown)
   case "$mode" in

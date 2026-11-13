@@ -1,9 +1,5 @@
 {
   "mcpServers": {
-    "sandbox": {
-      "command": "mujo-sandbox",
-      "args": []
-    },
     "nixos": {
       "command": "mcp-nixos",
       "args": []

@@ -1,17 +1,8 @@
 {...}: {
   flake.nixosModules.notifications = {pkgs, ...}: {
-    environment.systemPackages = with pkgs; [
-      quickshell
-      libnotify
-    ];
+    environment.systemPackages = [pkgs.libnotify];
 
-    persistence.data.directories = [
-      # Notification-center history (WP-04) survives the impermanence wipe.
-      ".local/state/qsshell"
-    ];
-
-    persistence.cache.directories = [
-      ".cache/quickshell"
-    ];
+    # DMS runs on quickshell; its QML cache survives the impermanence wipe.
+    persistence.cache.directories = [".cache/quickshell"];
   };
 }

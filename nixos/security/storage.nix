@@ -6,12 +6,12 @@
     ...
   }: let
     cfg = config.security.mujo;
-    user = config.preferences.user.name;
+    home = config.preferences.user.home;
 
     # Sensitive Data Inventory Auditor (docs/storage-model.md, Phase 6).
     #
     # The paths below follow the impermanence layout: a persisted home directory
-    # lives at /persist/userdata/home/<user>/..., not /persist/home/<user>/...
+    # lives at /persist/userdata<home>/..., not /persist<home>/...
     # The earlier version of this tool audited the latter, which does not exist
     # on this system, so every check reported "NOT FOUND (CLEAN)" regardless of
     # what was actually sitting on disk.
@@ -21,8 +21,8 @@
       text = ''
         set -euo pipefail
 
-        USER_DATA="/persist/userdata/home/${user}"
-        USER_CACHE="/persist/usercache/home/${user}"
+        USER_DATA="/persist/userdata${home}"
+        USER_CACHE="/persist/usercache${home}"
         SYSTEM="/persist/system"
         FOUND_LEAKS=0
 
@@ -55,22 +55,22 @@
 
         echo ""
         echo "--- 1. Cryptographic keys ---"
-        audit_path "OpenSSH private keys" "$USER_DATA/.ssh" "PRIVATE KEY" "MIGRATE TO VAULT"
-        audit_path "GPG private keys" "$USER_DATA/.gnupg" "PGP PRIVATE KEY BLOCK" "MIGRATE TO VAULT"
+        audit_path "OpenSSH private keys" "$USER_DATA/.ssh" "PRIVATE KEY" "SENSITIVE"
+        audit_path "GPG private keys" "$USER_DATA/.gnupg" "PGP PRIVATE KEY BLOCK" "SENSITIVE"
         audit_path "Host SSH keys" "$SYSTEM/etc/ssh" "PRIVATE KEY" "PERSISTENT + ACCEPTED"
-        audit_path "pass / password-store" "$USER_DATA/.password-store" "" "MIGRATE TO VAULT"
+        audit_path "pass / password-store" "$USER_DATA/.password-store" "" "SENSITIVE"
 
         echo ""
         echo "--- 2. Browser and keyring secrets ---"
-        audit_path "Zen / Firefox saved logins" "$USER_DATA/.zen" "encryptedPassword" "MIGRATE TO VAULT"
+        audit_path "Helium saved logins" "$USER_DATA/.config/net.imput.helium" "" "SENSITIVE"
         audit_path "GNOME keyrings" "$USER_DATA/.local/share/keyrings" "" "PERSISTENT + ENCRYPTED"
-        audit_path "Browser cache (session tokens)" "$USER_CACHE/.cache/zen" "" "SHOULD BE EPHEMERAL"
+        audit_path "Browser cache (session tokens)" "$USER_CACHE/.cache/net.imput.helium" "" "SHOULD BE EPHEMERAL"
 
         echo ""
         echo "--- 3. Developer and cloud credentials ---"
-        audit_path "AWS credentials" "$USER_DATA/.aws" "aws_secret_access_key" "MIGRATE TO VAULT"
-        audit_path "GitHub CLI tokens" "$USER_DATA/.config/gh" "oauth_token" "MIGRATE TO VAULT"
-        audit_path "Docker registry auth" "$USER_DATA/.docker" "\"auth\"" "MIGRATE TO VAULT"
+        audit_path "AWS credentials" "$USER_DATA/.aws" "aws_secret_access_key" "SENSITIVE"
+        audit_path "GitHub CLI tokens" "$USER_DATA/.config/gh" "oauth_token" "SENSITIVE"
+        audit_path "Docker registry auth" "$USER_DATA/.docker" "\"auth\"" "SENSITIVE"
         audit_path "NetworkManager PSKs" "$SYSTEM/etc/NetworkManager/system-connections" "psk=" "PERSISTENT + ACCEPTED"
 
         echo ""
@@ -103,12 +103,10 @@
         echo ""
         echo "================================================="
         if [ "$FOUND_LEAKS" -eq 0 ]; then
-          echo "  CLEAN: no sensitive plaintext outside the vault"
+          echo "  CLEAN: no sensitive plaintext found"
           echo "================================================="
         else
-          echo "  $FOUND_LEAKS finding(s) outside the encrypted vault"
-          echo "  Migrate with: sudo mujo-vault open"
-          echo "                printf %s \"\$SECRET\" | mujo-secret store <domain> <key>"
+          echo "  $FOUND_LEAKS finding(s) of sensitive plaintext on /persist"
           echo "================================================="
           exit 1
         fi

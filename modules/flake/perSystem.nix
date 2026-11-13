@@ -1,8 +1,4 @@
-{
-  inputs,
-  self,
-  ...
-}: {
+{inputs, ...}: {
   imports = [
     inputs.wrapper-modules.flakeModules.wrappers
   ];
@@ -23,18 +19,11 @@
         inherit system;
         config.allowUnfree = true;
       };
-      qs = import ../../quickshell/_default.nix {inherit self pkgs;};
     in {
-      # `nix fmt` invokes the formatter with no arguments, but alejandra reads
-      # stdin when given no paths (i.e. hangs on a terminal); default it to `.`.
-      formatter = pkgs.writeShellScriptBin "alejandra" ''
-        exec ${lib.getExe pkgs.alejandra} "''${@:-.}"
-      '';
+      # `formatter` (`nix fmt`) is treefmt, from modules/flake/dev.nix.
 
-      packages.antigravity-cli = unstable.antigravity-cli;
-      packages.antigravity-ide = unstable.antigravity-ide;
       packages.claude-code = unstable.claude-code;
-      packages.herdr = inputs.herdr.packages.${system}.default;
+
       packages.helium = inputs.helium.packages.${system}.default.overrideAttrs (old: {
         buildInputs = (old.buildInputs or []) ++ [pkgs.libpulseaudio];
         postFixup =
@@ -50,18 +39,6 @@
             )
           '';
       });
-      packages.cutefetch = pkgs.stdenv.mkDerivation {
-        name = "cutefetch";
-        src = ../../tools/cutefetch/cutefetch;
-        dontUnpack = true;
-        installPhase = ''
-          mkdir -p $out/bin
-          cp $src $out/bin/cutefetch
-          chmod +x $out/bin/cutefetch
-          ln -s cutefetch $out/bin/cf
-        '';
-      };
-
       # monocraft ships plain, no-ligature and nerd-patched .ttc files that all
       # claim the family "Monocraft"; keep only the nerd one so the family
       # always resolves to the variant with icon glyphs.
@@ -69,8 +46,6 @@
         install -Dm444 ${pkgs.monocraft}/share/fonts/truetype/*-nerd-fonts-patched.ttc \
           $out/share/fonts/truetype/Monocraft-nerd-fonts-patched.ttc
       '';
-      packages.mujo-screenshot = qs.mujo-screenshot;
-
       packages.skwd-deck-steamworks = lib.mkIf (system == "x86_64-linux") (let
         version = inputs.skwd-wall.packages.${system}.deck.version;
         sources = {
@@ -85,6 +60,10 @@
           "1.0.0-beta.23" = {
             url = "https://github.com/liixini/skwd-wall/releases/download/v1.0.0-beta.23/skwd-deck-steamworks-1.0.0_beta.23-1-x86_64.pkg.tar.zst";
             hash = "sha256-Jl0SOytpZyuKyQLmduexVC+seRVwINhza9vBcUTeOIo=";
+          };
+          "1.0.0-beta.24" = {
+            url = "https://github.com/liixini/skwd-wall/releases/download/v1.0.0-beta.24/skwd-deck-steamworks-1.0.0_beta.24-1-x86_64.pkg.tar.zst";
+            hash = "sha256-1OVwKF99g7uTnz4F9v1hBSn76MU5BLGYYbf7uV+z4+c=";
           };
         };
         source = sources.${version} or (throw "Unsupported skwd-deck-steamworks version: ${version}");
@@ -113,19 +92,6 @@
             mainProgram = "skwd-steam";
           };
         });
-
-      packages.skeuos-gtk = let
-        src = pkgs.fetchFromGitHub {
-          owner = "daniruiz";
-          repo = "skeuos-gtk";
-          rev = "095e06aa44c637af675850e421057c6f09b9f8d0";
-          hash = "sha256-1HXrR9T5bSkLWYud/wMNZv+P9zgcC8xZ+d/RYMlekGc=";
-        };
-      in
-        pkgs.runCommand "skeuos-gtk" {} ''
-          mkdir -p $out/share/themes
-          cp -a ${src}/themes/Skeuos-Grey-Dark $out/share/themes/
-        '';
     };
   };
 }

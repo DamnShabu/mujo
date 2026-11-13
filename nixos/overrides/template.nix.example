@@ -1,4 +1,4 @@
-# Local override module. Copy to <name>.nix (or use `mujo overrides add <name>`).
+# Local override module. Copy to <name>.nix and `git add -N` it.
 # This is a plain NixOS module: it receives { config, lib, pkgs, ... } and sets
 # whatever options you want. It is imported into the host as-is.
 { config, lib, pkgs, ... }:

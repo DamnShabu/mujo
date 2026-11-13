@@ -13,7 +13,6 @@
     imports = [
       self.nixosModules.gtk
       self.nixosModules.pipewire
-      self.nixosModules.zen
       inputs.thyx.nixosModules.default
     ];
 
@@ -52,13 +51,22 @@
       XDG_CURRENT_DESKTOP = "niri:GNOME";
     };
 
+    # ── prompts ───────────────────────────────────────────────────────────────
+    # soteria answers polkit (pkexec); gpg-agent asks through gcr's dialog.
+    security.soteria.enable = true;
+    # wantedBy alone does not restart it when a switch happens mid-session.
+    systemd.user.targets.graphical-session.upholds = ["polkit-soteria.service"];
+    programs.gnupg.agent = {
+      enable = true;
+      pinentryPackage = pkgs.pinentry-gnome3;
+    };
+
     # ── packages ──────────────────────────────────────────────────────────────
     environment.systemPackages = [
       selfpkgs.terminal
       pkgs.wl-clipboard
       pkgs.cliphist
       pkgs.xdg-utils
-      pkgs.gparted
       pkgs.nautilus
     ];
 
@@ -98,30 +106,8 @@
       };
     };
 
-    # ── desktop file associations (XDG) ───────────────────────────────────────
-    xdg.mime = {
-      enable = true;
-      defaultApplications = {
-        "text/html" = ["helium.desktop"];
-        "x-scheme-handler/http" = ["helium.desktop"];
-        "x-scheme-handler/https" = ["helium.desktop"];
-        "application/pdf" = ["helium.desktop"];
-        "text/markdown" = ["md.obsidian.Obsidian.desktop"];
-        # kitty.desktop declares no MimeType and takes no file argument, so
-        # every consumer that validates the handler (xdg-desktop-portal, GIO)
-        # rejects it and falls back to an "Open With" chooser. kitty-open is
-        # the entry kitty ships for opening things; folders go to Nautilus,
-        # which is what Mod+E opens too.
-        "text/plain" = ["kitty-open.desktop"];
-        "inode/directory" = ["org.gnome.Nautilus.desktop"];
-        "x-scheme-handler/file" = ["org.gnome.Nautilus.desktop"];
-        "x-scheme-handler/tg" = ["org.telegram.desktop.desktop"];
-        # Nothing is mapped for image/* or x-scheme-handler/spotify: GIMP and
-        # Spotify are not installed, and a default pointing at a missing
-        # application produces an empty chooser instead of falling through to
-        # the applications that do register for the type.
-      };
-    };
+    # Desktop file associations (xdg.mime) are in dms.nix: DMS's app picker
+    # opens every file type.
 
     # ── polkit ────────────────────────────────────────────────────────────────
     # Nix store binaries cannot carry setuid bits, so pkexec from polkit is

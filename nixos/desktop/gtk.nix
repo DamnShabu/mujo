@@ -1,4 +1,4 @@
-{self, ...}: {
+{
   flake.nixosModules.gtk = {
     pkgs,
     lib,
@@ -6,16 +6,17 @@
     options,
     ...
   }: let
-    selfpkgs = self.packages."${pkgs.stdenv.hostPlatform.system}";
-    themePackage = selfpkgs.skeuos-gtk;
-    themeName = "Skeuos-Grey-Dark";
+    # adw-gtk3 draws GTK3 from libadwaita's named colours, the same names
+    # DMS writes to ~/.config/gtk-{3,4}.0/dank-colors.css (dms.nix), so GTK3
+    # and GTK4 apps both follow the shell theme.
+    themePackage = pkgs.adw-gtk3;
+    themeName = "adw-gtk3-dark";
 
     iconThemePackage = pkgs.colloid-icon-theme;
     iconThemeName = "Colloid-Dark";
 
     # bibata-cursors ships all 12 colour/handedness variants (322 MB); only
-    # cursorThemeName below is ever referenced. Slice out the one theme — same
-    # trick modules/flake/perSystem.nix uses for skeuos-gtk.
+    # cursorThemeName below is ever referenced. Slice out the one theme.
     cursorThemePackage = pkgs.runCommand "bibata-modern-classic" {} ''
       mkdir -p $out/share/icons
       cp -a ${pkgs.bibata-cursors}/share/icons/Bibata-Modern-Classic $out/share/icons/
@@ -43,11 +44,7 @@
     environment.variables = {
       XCURSOR_THEME = cursorThemeName;
       XCURSOR_SIZE = "24";
-      # Quickshell resolves freedesktop icon names against this theme. The qs-bar
-      # service sets it too (its env is built explicitly, since the user manager
-      # environment can be truncated on early boot); this is what makes an
-      # interactive `qs -p` and a terminal-launched `mujo settings` render the
-      # same icons as the running shell.
+      # Quickshell (DMS) resolves freedesktop icon names against this theme.
       QS_ICON_THEME = iconThemeName;
     };
 

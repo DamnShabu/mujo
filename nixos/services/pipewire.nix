@@ -24,14 +24,17 @@
               "link.max-buffers" = 16;
               "settings.check-quantum" = true;
 
-              "default.clock.rate" = 96000;
+              # 48k: games/Discord are 48k, so no resampling on the hot path;
+              # allowed-rates still lets an idle graph switch for hi-res files.
+              "default.clock.rate" = 48000;
               "default.clock.allowed-rates" = [44100 48000 88200 96000 192000 352800 384000];
-              "default.clock.quantum" = 256;
-              "default.clock.min-quantum" = 32;
+              "default.clock.quantum" = 1024;
+              # 32 let clients drag the graph under 1ms and xrun (crackle) under load.
+              "default.clock.min-quantum" = 256;
               "default.clock.max-quantum" = 4096;
             };
             "stream.properties" = {
-              "resample.quality" = 10;
+              "resample.quality" = 4;
             };
           };
 
@@ -50,7 +53,7 @@
             };
 
             "stream.properties" = {
-              "resample.quality" = 10;
+              "resample.quality" = 4;
             };
 
             "pulse.properties" = {

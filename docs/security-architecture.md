@@ -24,22 +24,16 @@ Mujo turns a declarative NixOS desktop into a multi-layered security architectur
                          │  • Hardened Stateful F/W    │
                          └──────────────┬──────────────┘
                                         │
-         ┌──────────────────────────────┼──────────────────────────────┐
-         │                              │                              │
-         ▼                              ▼                              ▼
-┌───────────────────┐          ┌───────────────────┐          ┌───────────────────┐
-│ NATIVE SANDBOX    │          │  ENCRYPTED VAULT  │          │    MICROVM        │
-│ (Graduated Apps)  │          │  (Sensitive Data) │          │ (Quarantine Apps) │
-│                   │          │                   │          │                   │
-│ • Namespaces      │          │ • LUKS2 Container │          │ • KVM Hypervisor  │
-│ • Seccomp filters │          │ • Decrypted in RAM│          │ • Ephemeral root  │
-│ • Strict cgroups  │          │ • 0700 permission │          │ • Read-only store │
-│ • Restrict fs/dev │          │ • Secret broker   │          │ • No host access  │
-└────────┬──────────┘          └────────┬──────────┘          └────────┬──────────┘
-         │                              │                              │
-         └──────────────────────────────┼──────────────────────────────┘
+                         ┌──────────────▼──────────────┐
+                         │      PERSISTENT STATE       │
+                         │         (/persist)          │
+                         │                             │
+                         │  • Impermanence             │
+                         │  • Explicit allow-list      │
+                         │  • Plaintext audit          │
+                         └──────────────┬──────────────┘
                                         │
-                                 Mujo Broker / IPC
+                                XDG Portals / IPC
                                         │
                          ┌──────────────▼──────────────┐
                          │     DESKTOP INTEGRATION     │
@@ -58,65 +52,15 @@ Mujo turns a declarative NixOS desktop into a multi-layered security architectur
 - **Ephemeral Host Root**: Root filesystem is mounted on `tmpfs` (`size=25%`). System files and state vanish on reboot, wiping untracked modifications.
 - **Impermanence**: Only explicitly declared paths are persisted to `/persist` via bind mounts.
 
-### 2.2 Storage & Vault Subsystem
-- **No-Repartitioning LUKS2 Container**: Instead of requiring a destructive disk reformat, sensitive data is stored inside a LUKS2 encrypted container file located at `/persist/secure/mujo-vault.luks`.
-- **Decrypted Mountpoint**: Mounted dynamically at `/run/mujo/vault` with strict `0700` user permissions.
-- **Vault Hierarchy**:
-  ```
-  /run/mujo/vault/
-  ├── credentials/          # API tokens, account secrets
-  ├── ssh/                  # Private keys (~/.ssh/)
-  ├── gpg/                  # GPG keyrings (~/.gnupg/)
-  ├── browser-secrets/      # Vaultwarden, saved logins, cookies
-  ├── personal/             # Private documents & archives
-  └── application-secrets/  # App-specific sensitive state
-  ```
-- **Information Flow Boundary**: Applications do not traverse the vault directory directly; access is gated by the Mujo Credential Broker.
+### 2.2 Storage
+- **Persistent state is unencrypted at rest.** Only `/persist` survives a reboot, and it is a plain btrfs subvolume; swap is the only encrypted volume (re-keyed every boot). There is no encrypted container: an earlier LUKS2 vault and the credential broker that read from it were removed as unused.
+- **Secrets therefore belong in the login keyring** (gnome-keyring, unlocked by the login password), not in plaintext files. `mujo-inventory` (Settings → Security → Plaintext Storage Audit) reports private keys, tokens and credentials it finds on `/persist`.
 
-### 2.3 Application Runtime & Progressive Trust
-Applications exist in one of four states managed by `mujo-trustd`:
+### 2.3 Application Runtimes
+There is no sandbox runtime: every application runs on the host with the user's full access. Flatpaks keep their own bubblewrap sandbox, narrowed per app in `nixos/apps/flatpak.nix`.
 
-```
-   [ Installation / Update ]
-               │
-               ▼
-        ┌──────────────┐
-        │  QUARANTINE  │ ──( Runs inside MicroVM with ephemeral root )
-        └──────┬───────┘
-               │
-          72h Observation + Behavioral Event Monitoring
-               │
-               ▼
-        ┌──────────────┐
-        │  OBSERVING   │ ──( Policy check & provenance verification )
-        └──────┬───────┘
-               │
-       Passed Validation
-               │
-               ▼
-        ┌──────────────┐
-        │  GRADUATED   │ ──( Promoted to native process with tight sandboxing )
-        └──────────────┘
-               │
-      [ Suspicious Event ] ──► [ REVOKED / ROLLBACK ]
-```
-
-1. **Quarantine Domain (MicroVM)**:
-   - Built on KVM and virtio devices.
-   - Minimal guest kernel with read-only Nix store sharing.
-   - Ephemeral guest filesystem (`tmpfs`); no access to host `/persist` or `/run/mujo/vault`.
-   - Forwarded Wayland sockets and pulse/pipewire audio for seamless UI.
-
-2. **Graduated Domain (Native Sandbox)**:
-   - Evaluated applications run natively on host for performance.
-   - Constrained by systemd service sandboxing (`ProtectSystem=strict`, `ProtectHome=tmpfs`, `PrivateDevices=true`, `NoNewPrivileges=true`, `MemoryDenyWriteExecute=true`, strict seccomp system-call filter).
-
-3. **Automatic Re-Quarantine on Update**:
-   - Nix store derivation changes trigger a new identity calculation.
-   - Updated package immediately drops back to Quarantine domain until re-evaluated.
-
-### 2.4 Mujo Desktop Broker
-- Mediates system requests (file picking, notifications, camera/microphone, clipboard) between untrusted guest environments and the host compositor (Niri).
+### 2.4 Desktop Portals
+- Mediates system requests (file picking, notifications, camera/microphone, clipboard) between Flatpak applications and the host compositor (Niri).
 - Employs standard XDG Desktop Portals (`xdg-desktop-portal-gtk`, `xdg-desktop-portal-gnome`).
 - Mediates camera/mic hardware through portal permission prompts rather than raw `/dev/video*` binding.
 
@@ -126,6 +70,6 @@ Applications exist in one of four states managed by `mujo-trustd`:
 
 To the user, security mechanisms are transparent:
 1. **Power On** → System boots securely.
-2. **Login** → Single password unlocks the user session and the LUKS2 vault.
-3. **Application Launch** → Whether running inside a MicroVM or as a graduated native process, windows integrate seamlessly into Niri workspaces.
-4. **Updates** → Atomic updates run without interrupting workflow; security center only notifies if a behavioral violation occurs.
+2. **Login** → Single password unlocks the user session and the login keyring.
+3. **Application Launch** → Native and Flatpak windows integrate seamlessly into Niri workspaces.
+4. **Updates** → Atomic NixOS generations; a bad one is rolled back from the boot menu.

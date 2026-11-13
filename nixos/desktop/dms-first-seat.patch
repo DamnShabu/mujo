@@ -1,0 +1,28 @@
+--- a/internal/colorpicker/picker.go	2026-10-31 04:00:09.095851739 +0100
++++ b/internal/colorpicker/picker.go	2026-10-31 04:00:14.273779232 +0100
+@@ -241,6 +241,11 @@
+ 		}
+ 
+ 	case client.SeatInterfaceName:
++		// Keep the first wl_seat. A later one (niri's agent seat) would
++		// take the input, and the overlay would ignore the user's.
++		if p.seat != nil {
++			break
++		}
+ 		seat := client.NewSeat(p.ctx)
+ 		if err := p.registry.Bind(e.Name, e.Interface, e.Version, seat); err == nil {
+ 			p.seat = seat
+--- a/internal/screenshot/region.go	2026-10-31 04:00:09.101360262 +0100
++++ b/internal/screenshot/region.go	2026-10-31 04:00:14.269706434 +0100
+@@ -385,6 +385,11 @@
+ 		}
+ 
+ 	case client.SeatInterfaceName:
++		// Keep the first wl_seat. A later one (niri's agent seat) would
++		// take the input, and the overlay would ignore the user's.
++		if r.seat != nil {
++			break
++		}
+ 		seat := client.NewSeat(r.ctx)
+ 		if err := r.registry.Bind(e.Name, e.Interface, e.Version, seat); err == nil {
+ 			r.seat = seat

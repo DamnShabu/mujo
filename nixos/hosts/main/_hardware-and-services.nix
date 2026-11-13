@@ -48,6 +48,42 @@
     };
   };
 
+  # CoolerControl: fan and pump curves (GUI `coolercontrol`). Its root daemon
+  # serves an API on localhost:11987 only; the first login forces a change of
+  # the default password, so do that before anything else.
+  programs.coolercontrol.enable = true;
+  # AUXTIN4 is an unconnected input that spikes to 127 C, which aborts fan
+  # calibration. coolercontrold honours lm-sensors `ignore` (read at startup).
+  environment.etc."sensors.d/nct6798.conf".text = ''
+    chip "nct6798-*"
+      ignore temp7
+  '';
+  # The board ships the i9-14900K at PL1 = PL2 = 253 W, which holds it at
+  # 90-100 C under sustained load no matter what the fans do (they already reach
+  # 100% by 70 C). Cap sustained power at Intel's 125 W base; PL2 (253 W, ~2.4 s)
+  # still covers bursts. Raise this if the cooler keeps up and you want the speed.
+  services.udev.extraRules = ''
+    ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:0", ATTR{constraint_0_power_limit_uw}="125000000"
+  '';
+  assertions = [
+    {
+      assertion = lib.versionAtLeast pkgs.coolercontrol.coolercontrold.version "4.0.0";
+      message = ''
+        coolercontrold ${pkgs.coolercontrol.coolercontrold.version} predates 4.0.0, which fixed
+        CVE-2026-5208/5300/5301/5302: unauthenticated API access, command
+        injection, and any website driving the root daemon via CORS.
+      '';
+    }
+  ];
+  persistence.directories = [
+    # Config, password hash and TLS key.
+    {
+      directory = "/etc/coolercontrol";
+      mode = "0700";
+    }
+    "/var/lib/coolercontrol"
+  ];
+
   environment.localBinInPath = true;
 
   # zram is configured once, in nixos/core/system-preferences.nix (the host-level
@@ -57,8 +93,6 @@
 
   environment.systemPackages = with pkgs; [
     glib
-
-    zerotierone
 
     android-tools
 
