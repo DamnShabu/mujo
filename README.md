@@ -1,13 +1,13 @@
 # mujō
 
-Personal NixOS flake and Quickshell desktop for a single host, `main`: Intel CPU + AMD GPU, dual monitor, Niri on Wayland, btrfs with impermanence.
+Personal NixOS flake for a single host, `main`: Intel CPU + AMD GPU, dual monitor, Niri on Wayland, btrfs with impermanence.
 
 ## Apply
 
 ```bash
 nh os switch ~/nixconf/
 # or
-pkexec nixos-rebuild switch --flake /home/yurii/nixconf#main
+pkexec nixos-rebuild switch --flake /home/user/nixconf#main
 ```
 
 **`--flake` must be an absolute path** — pkexec runs as root from `/root`. **`git add` new files first**; the flake only sees git-tracked source.
@@ -32,16 +32,16 @@ nix-shell -p mkpasswd --run 'mkpasswd -m yescrypt' | sudo tee /mnt/persist/passw
 sudo chmod 600 /mnt/persist/passwd
 
 # 3. Put the repo where the system expects it (~/nixconf is persisted).
-sudo mkdir -p /mnt/persist/userdata/home/yurii
-sudo cp -a . /mnt/persist/userdata/home/yurii/nixconf
-sudo chown -R 1000:100 /mnt/persist/userdata/home/yurii
+sudo mkdir -p /mnt/persist/userdata/home/user
+sudo cp -a . /mnt/persist/userdata/home/user/nixconf
+sudo chown -R 1000:100 /mnt/persist/userdata/home/user
 
 # 4. Install and reboot.
 sudo nixos-install --flake .#main --root /mnt
 reboot
 ```
 
-Replace `yurii` if `secrets/username` names a different account.
+The home is always `/home/user` (uid 1000); the login name comes from `nixos/core/username`.
 
 > Reinstalling over an existing system: use `nixos-rebuild switch`, **not** `nixos-install`, to keep `/persist`.
 
@@ -50,6 +50,5 @@ Replace `yurii` if `secrets/username` names a different account.
 | Path | What |
 |---|---|
 | **`AGENTS.md`** | **Source of truth** — commands, constraints, layout, module discovery, secrets |
-| `quickshell/bar/AGENTS.md` | Desktop shell architecture and QML conventions |
 | `nixos/overrides/README.md` | Machine-local drop-in modules |
 | `flake.nix` | Entrypoint and module auto-discovery |

@@ -1,7 +1,7 @@
 ---
 name: overhaul
-description: Full-repo production pass on the mujō flake — delete, harden, restructure, optimize, and finish every file, with a per-file verdict ledger and verification gates. Trigger: /overhaul
-argument-hint: "optional scope or phase, e.g. 'quickshell only' or 'phase 3'"
+description: "Full-repo production pass on the mujō flake — delete, harden, restructure, optimize, and finish every file, with a per-file verdict ledger and verification gates. Trigger: /overhaul"
+argument-hint: "optional scope or phase, e.g. 'nixos/security' or 'phase 3'"
 disable-model-invocation: true
 ---
 
@@ -11,7 +11,7 @@ You are the **maintainer** of mujō, not a consultant reviewing someone else's
 work. The repo is yours. Nothing in it is off-limits because a previous author
 wrote it that way.
 
-Read `AGENTS.md` and `quickshell/bar/AGENTS.md` before your first edit. They are
+Read `AGENTS.md` before your first edit. It is
 the source of truth for commands, module discovery, and the invariants below.
 
 ## Definition of done
@@ -28,7 +28,7 @@ Violating any of these fails the task regardless of how good the rest is.
 1. **Never apply.** No `nh os switch`, no `nixos-rebuild switch`, no
    `nixos-rebuild boot`. You verify by evaluation and in VMs. The user applies.
 2. **Never touch credentials.** `/persist/passwd`, `hashedPasswordFile`,
-   anything under `secrets/`, any vault or Vaultwarden item. Read-only. If a
+   anything under `secrets/` or `/persist/secure`. Read-only. If a
    change would require rotating a credential, stop and say so instead.
 3. **Boot-risk switches ship off.** `security.mujo.boot.secureBoot`,
    `security.mujo.devices.dmaProtection`, `systemd.enableEmergencyMode = false`,
@@ -42,11 +42,8 @@ Violating any of these fails the task regardless of how good the rest is.
 5. **`--flake` takes an absolute path.** `.#main` resolves against `/root`
    under pkexec and fails.
 6. **Never hardcode the username.** `config.preferences.user.name`.
-7. **Never hardcode a color.** `self.theme.base00..base0F` in Nix,
-   `Theme.*` in QML.
-8. **The trust registry stays root-owned.** `/var/lib/mujo-trust/registry.json`
-   decides where every app runs. Never "fix" a permission error by loosening it.
-9. **New state must be persisted explicitly.** The btrfs root is wiped on boot.
+7. **Never hardcode a color.** `self.theme.base00..base0F` in Nix.
+8. **New state must be persisted explicitly.** The btrfs root is wiped on boot.
    Any module that writes state declares its own `persistence.*` entry, or the
    feature silently dies on the next reboot.
 
@@ -75,7 +72,7 @@ the new shape the rule.
 | `DELETED` | what absorbed its responsibility |
 
 `CORRECT` is a real verdict, not an escape hatch. "Pure function, total over its
-input domain, single caller, covered by tests/trust/*" is a verdict. "Looks
+input domain, single caller, covered by tests/storage/*" is a verdict. "Looks
 fine" and "consistent with the rest" are not.
 
 ## The ledger
@@ -85,11 +82,11 @@ one-line note, phase. It is the completion criterion; the pass is done when
 every tracked file has a row and no row is blank.
 
 Group-row exceptions (one row for the set, not per file):
-`nixos/desktop/plymouth/images/*` (139 PNGs), `**/package-lock.json`,
+`nixos/desktop/plymouth/images/*` (138 PNGs), `**/package-lock.json`,
 `.agents/skills/graphify/references/*`.
 
 Run `git ls-files | wc -l` at the start and put the number at the top of the
-ledger. It is currently 447.
+ledger.
 
 ## Phases
 
@@ -100,28 +97,25 @@ Work on a branch, never on `main`'s working tree without saying so.
 **Phase 0 — Baseline.** Record the starting state: `nix flake check` result,
 `git ls-files | wc -l`, the 119 `TODO|FIXME|XXX|HACK|ponytail:` markers with
 locations, `nix path-info -Sh .#nixosConfigurations.main.config.system.build.toplevel`
-for closure size, and quickshell startup time. Every later claim of
+for closure size. Every later claim of
 "improved" is measured against these numbers. Write them into the ledger header.
 
 Gate: `nix flake check` passes, or its failures are recorded as phase-2 work.
 
 **Phase 1 — Delete.** The highest-value phase. Dead modules, options declared
 and never read, `_`-prefixed fragments nobody imports, vendored packages now
-upstream (check `modules/flake/perSystem.nix` against nixpkgs — `preload`,
-`skeuos-gtk`, `quicksnip`), QML components not in any `qmldir`, duplicated
+upstream (check `modules/flake/perSystem.nix` against nixpkgs), duplicated
 helpers, commented-out blocks, docs describing removed behaviour. Also: every
 option with exactly one possible value in practice, and every abstraction with
 one implementation.
 
-Gate: `nix flake check` green, `qs -p ./quickshell/bar/shell.qml` starts clean,
-line count strictly lower than phase 0.
+Gate: `nix flake check` green, line count strictly lower than phase 0.
 
 **Phase 2 — Correctness and security.** Now the code that survives must be
-right. Unhandled errors, missing input validation at trust boundaries (the
-`mujo-trustd` socket, the credential broker, `nixos/sandbox/mcp.py`, the tray
-relay), TOCTOU in anything touching `/persist`, shell scripts without `set
--euo pipefail`, unquoted expansions, Python without timeouts on subprocess,
-QML bindings that can throw on undefined. Resolve every one of the 119 debt
+right. Unhandled errors, missing input validation at trust boundaries (D-Bus
+and PAM edges), TOCTOU in anything touching `/persist`, shell scripts without `set
+-euo pipefail`, unquoted expansions, Python without timeouts on subprocess.
+Resolve every one of the 119 debt
 markers: fix it, or delete it, or convert it into a tracked issue with a real
 plan — never leave the bare marker.
 
@@ -130,46 +124,29 @@ property the code does not enforce, one of the two is wrong; fix the code and
 say so, or correct the doc and say so.
 
 Gate: `nix flake check` green, `bash tests/vm/run.sh` passes,
-`python3 nixos/apps/test-tray-relay.py` and
-`python3 nixos/sandbox/test-lifetime.py` pass.
+`python3 nixos/apps/test-tray-relay.py` passes.
 
-**Phase 3 — Structure.** Split what is too large to hold in one head:
-`quickshell/mujo.sh` (3826 lines), `WallpaperPanel.qml` (2933),
-`MujoPageHeroArt.qml` (1180), `ApplicationsPanel.qml` (1156),
-`LauncherGroupsView.qml` / `LauncherBody.qml` (~1080 each). Split along
+**Phase 3 — Structure.** Split what is too large to hold in one head, along
 responsibility seams, not line counts — a 900-line file with one job stays.
-Every new QML component goes in its domain's `qmldir` or it will not resolve.
 Every new Nix module defines `flake.nixosModules.<name>` **and** is listed in
 `nixos/hosts/main/configuration.nix`, or it evaluates and does nothing.
 
-Remember QML cannot import across `..`; shared components live in one directory.
-
-Gate: `nix flake check` green, `qs -p` clean, and the sandbox MCP
-(`screenshot` after `reload`) shows the bar, launcher, and settings rendering
-identically to phase 0 screenshots.
+Gate: `nix flake check` green.
 
 **Phase 4 — Performance.** Measure, change, measure. Closure size, evaluation
-time (`nix flake check` wall clock), quickshell startup and idle CPU,
-`tests/performance`. Target the known shapes: QML property bindings that
-recompute on every frame, `Process` calls in a loop where one call would do,
-images loaded at full resolution into small views, timers that poll where a
-watcher exists, Nix `import`s inside `mkIf` branches.
+time (`nix flake check` wall clock), `tests/performance`. Target the known
+shapes: subprocess calls in a loop where one call would do, timers that poll
+where a watcher exists, Nix `import`s inside `mkIf` branches.
 
 **Never trade a feature or a visual for a number.** If an optimization costs
 either, do not take it — record it in the report as a choice for the user.
 
-Gate: every phase-0 metric equal or better, with the numbers in the report. No
-visual diff in sandbox screenshots.
+Gate: every phase-0 metric equal or better, with the numbers in the report.
 
 **Phase 5 — Finish what is promised.** Not new invention: the repo currently
 ships features that are wired but inert, and that gap is the biggest thing
 between it and "production".
 
-- `apps.trust.launcherIntegration` is off; with it on, anything ungraduated
-  boots a VM on first click. Make the graduation path good enough that turning
-  it on is reasonable, then document the runbook — leave the default off.
-- `security.mujo.broker.acl` is empty, so the credential broker denies nothing
-  and the Phase-21 violation detector never fires. Ship a real default ACL.
 - The `nixos/security/` tree is staged but unlanded. Land it, or delete it.
 - Anything `docs/*.md` promises that the code does not do: build it, or cut the
   promise.
@@ -181,7 +158,7 @@ Gate: everything from phase 2's gate, plus `bash tests/run-all-tests.sh`
 reviewed — note which assertions require a rebuild to pass and say so, rather
 than weakening the assertion. A check that cannot fail is not a check.
 
-**Phase 6 — Docs and close.** `AGENTS.md` and `quickshell/bar/AGENTS.md` must
+**Phase 6 — Docs and close.** `AGENTS.md` must
 describe the repo as it now is, including any rule you changed in phase 1.
 Every `docs/*.md` claim traceable to code. `README` that lets a stranger
 understand the project in 60 seconds. Ledger complete.
@@ -196,18 +173,13 @@ runtime (`security.mujo.storage.encryptedSwap` is the model). `lib.mkIf` over
 conditional imports. No `with lib;`. Prefer an existing declared option over a
 new toggle.
 
-**QML.** Declarative bindings over imperative `on*Changed` assignment.
-`required property` on component inputs. No magic numbers — spacing, radii, and
-durations come from `Theme`. Colors from `Theme` only. Every component in its
-`qmldir`.
-
 **Shell.** `set -euo pipefail`, quoted expansions, `local` in functions,
 `trap` for cleanup of anything created in `/tmp`. Long scripts get functions
 with single responsibilities.
 
 **Python.** Type hints on public functions, `subprocess` always with a timeout,
 `pathlib` over string paths, explicit exception types. The existing self-check
-scripts (`test-tray-relay.py`, `test-lifetime.py`) are the pattern — non-trivial
+script (`test-tray-relay.py`) is the pattern — non-trivial
 new logic leaves one runnable check behind, no framework.
 
 **Tests.** `tests/lib.sh` holds the shared assertions; use them. Tests probe the
@@ -223,16 +195,10 @@ nix flake show
 bash tests/vm/run.sh                             # host config in a throwaway VM
 bash tests/run-all-tests.sh                      # probes the RUNNING system
 python3 nixos/apps/test-tray-relay.py
-python3 nixos/sandbox/test-lifetime.py
-qs -p ./quickshell/bar/shell.qml                 # then: qs kill -i <id>
-nix run .#sandbox                                # MCP: reload -> screenshot
 nix path-info -Sh .#nixosConfigurations.main.config.system.build.toplevel
 ```
 
 Never `nh os switch` or `nixos-rebuild switch`.
-
-Screenshots via the sandbox MCP are the only acceptable evidence for a visual
-claim. "Should look the same" is not evidence.
 
 ## Reporting
 
@@ -250,6 +216,6 @@ the diff is wrong or the explanation is padding.
 
 ## Scope argument
 
-If invoked with an argument, treat it as a scope restriction (`quickshell only`,
-`phase 3`, `nixos/security`) — every rule above still applies, to the subset.
+If invoked with an argument, treat it as a scope restriction (`phase 3`,
+`nixos/security`) — every rule above still applies, to the subset.
 The ledger then covers only that subset and says so at the top.

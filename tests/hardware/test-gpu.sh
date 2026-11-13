@@ -13,7 +13,7 @@ echo "=== Running GPU Tests ==="
 
 # _gpu.nix describes this card; a different one means that file (and its
 # kernel/Mesa minimums) needs a fresh look, not just a passing test.
-EXPECTED_DEVICE="0x7550" # Navi 48: RX 9070 XT, RX 9070 and RX 9070 GRE
+EXPECTED_DEVICE="0x7590" # Navi 44: RX 9060 XT (8 and 16 GB)
 
 gpu=""
 for dev in /sys/bus/pci/devices/*; do
@@ -32,9 +32,9 @@ slot=$(basename "$gpu")
 device=$(cat "$gpu/device")
 
 if [ "$device" = "$EXPECTED_DEVICE" ]; then
-  pass "Navi 48 (RX 9070 series, 1002:${device#0x}) at $slot"
+  pass "Navi 44 (RX 9060 XT, 1002:${device#0x}) at $slot"
 else
-  fail "GPU at $slot is 1002:${device#0x}, not the RX 9070 XT (1002:${EXPECTED_DEVICE#0x}) that nixos/hosts/main/_gpu.nix is written for"
+  fail "GPU at $slot is 1002:${device#0x}, not the RX 9060 XT (1002:${EXPECTED_DEVICE#0x}) that nixos/hosts/main/_gpu.nix is written for"
 fi
 
 driver=$(basename "$(readlink -f "$gpu/driver" 2>/dev/null || echo none)")

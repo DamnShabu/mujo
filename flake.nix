@@ -2,12 +2,23 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 
-    # Fast-moving packages (claude-code, antigravity); bump alone with
+    # Fast-moving packages (claude-code); bump alone with
     # `nix flake lock --update-input unstable`.
     unstable.url = "github:nixos/nixpkgs/nixos-unstable";
 
     # The framework I use to structure the flake, module imports are automatic via custom function below
     flake-parts.url = "github:hercules-ci/flake-parts";
+
+    # `nix fmt` (treefmt) and the pre-commit hooks / checks.pre-commit that run
+    # the linters AGENTS.md lists under SELF-CHECKS.
+    treefmt-nix = {
+      url = "github:numtide/treefmt-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    git-hooks = {
+      url = "github:cachix/git-hooks.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     impermanence = {
       url = "github:nix-community/impermanence";
@@ -43,42 +54,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Declarative NixOS MicroVMs. Backs the QUARANTINE trust state: an
-    # untrusted application runs behind a KVM boundary rather than a namespace
-    # one. See nixos/apps/microvm.nix.
-    microvm = {
-      url = "github:astro/microvm.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    quickshell = {
-      url = "git+https://git.outfoxxed.me/outfoxxed/quickshell";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    # niri IPC QML plugin for quickshell shells; exposed on the QML import
-    # path in nixos/desktop/quickshell.nix.
-    qml-niri = {
-      url = "github:imiric/qml-niri/main";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.quickshell.follows = "quickshell";
-    };
-
     thyx = {
       url = "github:rccyx/thyx";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    # cachix/secretspec ships no flake.nix (devenv only), so this is a source
-    # input; the binary is built from it via rustPlatform.buildRustPackage in
-    # nixos/security/vaultwarden.nix with only the `cli` + `bw` features.
-    secretspec = {
-      url = "github:cachix/secretspec/v0.18.0";
-      flake = false;
-    };
-
-    herdr = {
-      url = "github:herdrdev/herdr";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -95,23 +72,15 @@
 
     skwd-wall = {
       url = "github:liixini/skwd-wall";
+      # Its own nixpkgs drifts from ours; the binaries it builds then link an
+      # older glibc than the system Mesa in /run/opengl-driver and lose EGL.
+      inputs.release.inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    ambxst = {
-      url = "github:Axenide/Ambxst";
-    };
-
-    # phisch/psst ships no flake.nix, so this is a source input; the three
-    # binaries are built from it in nixos/desktop/psst.nix. Note the name
-    # collision: nixpkgs' `psst` is an unrelated Spotify client.
-    psst = {
-      url = "github:phisch/psst/v0.2.0";
-      flake = false;
-    };
-
-    # The Roblox manager (nixos/apps/roblox-manager.nix), its own repo.
-    roblox-manager = {
-      url = "github:DamnShabu/roblox-manager";
+    # DankMaterialShell (now Dux Shell), pinned to a release: nixpkgs lags.
+    # nixos/desktop/dms.nix.
+    dms = {
+      url = "github:AvengeMedia/DankMaterialShell/v2.0.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -133,7 +102,7 @@
   in
     mkFlake {
       imports =
-        [./modules/flake/theme.nix ./modules/flake/perSystem.nix]
+        [./modules/flake/theme.nix ./modules/flake/perSystem.nix ./modules/flake/dev.nix]
         ++ importTree ./nixos
         ++ importTree ./modules/wrappers;
     };

@@ -1,8 +1,4 @@
-{
-  lib,
-  self,
-  ...
-}: {
+{lib, ...}: {
   flake.wrappers.kitty = {
     wlib,
     config,
@@ -24,14 +20,10 @@
       env.KITTY_CONFIG_DIRECTORY = "${builtins.dirOf config.constructFiles.kittyConfig.path}";
       settings =
         {
-          include = "~/.config/quickshell/kitty-theme.conf";
-
           enable_audio_bell = "no";
 
           font_size = 15;
           font_family = "Monocraft";
-
-          cursor_text_color = "background";
 
           # "yes" also accepted remote-control escape codes written to the tty,
           # so printing untrusted text (`cat`, curl output, an agent's reply)
@@ -49,40 +41,16 @@
           cursor_trail = 3;
 
           window_padding_width = 10;
-
-          background_opacity = "0.8";
-          background_blur = 5;
-
-          background = self.theme.base00;
-          foreground = self.theme.base07;
-
-          cursor = self.theme.base07;
-
-          selection_foreground = self.theme.base02;
-          selection_background = self.theme.base01;
-
-          active_tab_foreground = self.theme.base0B;
-          active_tab_background = self.theme.base03;
-          inactive_tab_background = self.theme.base01;
-
-          color0 = self.theme.base00;
-          color8 = self.theme.base02;
-          color1 = self.theme.base08;
-          color9 = self.theme.base08;
-          color2 = self.theme.base0B;
-          color10 = self.theme.base0B;
-          color3 = self.theme.base0A;
-          color11 = self.theme.base0A;
-          color4 = self.theme.base0D;
-          color12 = self.theme.base0D;
-          color5 = self.theme.base0E;
-          color13 = self.theme.base0E;
-          color6 = self.theme.base0C;
-          color14 = self.theme.base0C;
-          color7 = self.theme.base03;
-          color15 = self.theme.base03;
         }
         // lib.optionalAttrs (config.shell != "") {shell = config.shell;};
+
+      # Colours, tab colours and background opacity all come from DMS, which
+      # rewrites these on every theme change and then sends kitty SIGUSR1 to
+      # reload (dms.nix). Last in the file, so nothing above overrides them.
+      extraConfig = lib.mkAfter ''
+        include ~/.config/kitty/dank-theme.conf
+        include ~/.config/kitty/dank-tabs.conf
+      '';
 
       keybindings = {
         "alt+1" = "goto_tab 1";

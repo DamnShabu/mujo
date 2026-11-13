@@ -4,20 +4,17 @@ Drop-in NixOS modules for machine-specific tweaks, kept out of the main module t
 
 ## How it works
 
-- `nixos/core/ui-overrides.nix` imports every `*.nix` here at rebuild time (except `template.nix` / `default.nix`).
+- `nixos/core/ui-overrides.nix` imports every `*.nix` here at rebuild time.
 - Disabling renames `*.nix` → `*.disabled`, so the loader stops matching it.
-- A file that fails to **parse** is skipped and reported in `config.preferences.overrides.report` instead of breaking the build. A file that parses but sets a bad option **still fails the rebuild** — disable it to recover.
-- **A flake only sees git-tracked files**, so `mujo overrides` stages what it creates (intent-to-add). Content stays uncommitted until you `git commit`.
+- A broken override fails the rebuild — disable it to recover.
+- **A flake only sees git-tracked files**, so `git add` (or `git add -N`) a new override before rebuilding.
 
 ## Manage
 
 ```bash
-mujo overrides list                 # JSON: name + enabled
-mujo overrides add my-tweak         # copy template.nix.example -> my-tweak.nix
-mujo overrides show my-tweak
-mujo overrides disable my-tweak     # my-tweak.nix -> my-tweak.disabled
-mujo overrides enable my-tweak
-mujo overrides remove my-tweak
+cp nixos/overrides/template.nix.example nixos/overrides/my-tweak.nix && git add -N nixos/overrides/my-tweak.nix
+mv nixos/overrides/my-tweak.nix nixos/overrides/my-tweak.disabled   # disable
+mv nixos/overrides/my-tweak.disabled nixos/overrides/my-tweak.nix   # enable
 ```
 
-Or **System panel → Overrides** in the shell. Changes apply on the next rebuild.
+Changes apply on the next rebuild.

@@ -1,16 +1,16 @@
-# AMD Radeon RX 9070 XT — Navi 48, RDNA4 (gfx1201), PCI id 1002:7550.
+# AMD Radeon RX 9060 XT (16 GB) — Navi 44, RDNA4 (gfx1200), PCI id 1002:7590.
 #
 # Everything this card needs from the system, in one place:
 #
-#   kernel    6.12 is the first kernel whose amdgpu has Navi 48's IP blocks
-#             (GFX 12.0.1, PSP/SMU 14.0.3, DCN 4.0.1); 6.6 and older fail to
+#   kernel    6.12 is the first kernel whose amdgpu has Navi 44's IP blocks
+#             (GFX 12.0.0, PSP/SMU 14.0.2, DCN 4.0.1); 6.6 and older fail to
 #             initialise the card. The default linuxPackages (the 6.18 LTS
 #             series here) is well past that; the assertion below catches a
 #             kernel pin that is not.
 #   firmware  linux-firmware, via hardware.enableRedistributableFirmware in
 #             nixos/desktop/desktop.nix. Because amdgpu loads in stage 1, the
-#             initrd builder copies every blob the module declares — Navi 48's
-#             gc_12_0_1, psp_14_0_3, smu_14_0_3, dcn_4_0_1, sdma_7_0_1 and
+#             initrd builder copies every blob the module declares — Navi 44's
+#             gc_12_0_0, psp_14_0_2, smu_14_0_2, dcn_4_0_1, sdma_7_0_0 and
 #             vcn_5_0_0 — into the initrd with it, so no firmware has to come
 #             from the root filesystem.
 #   userspace Mesa (radeonsi for GL, RADV for Vulkan, both 32- and 64-bit) via
@@ -63,7 +63,7 @@
     {
       assertion = lib.versionAtLeast config.boot.kernelPackages.kernel.version "6.12";
       message = ''
-        The RX 9070 XT (RDNA4) needs Linux 6.12 or newer, but
+        The RX 9060 XT (RDNA4) needs Linux 6.12 or newer, but
         boot.kernelPackages is ${config.boot.kernelPackages.kernel.version}.
         Older amdgpu has no GFX 12 support and fails to initialise the card,
         leaving the desktop without GPU acceleration.
@@ -72,7 +72,7 @@
     {
       assertion = lib.versionAtLeast config.hardware.graphics.package.version "25.0";
       message = ''
-        The RX 9070 XT (RDNA4) needs Mesa 25.0 or newer for radeonsi and RADV,
+        The RX 9060 XT (RDNA4) needs Mesa 25.0 or newer for radeonsi and RADV,
         but hardware.graphics.package is ${config.hardware.graphics.package.version}.
         Older Mesa lacks complete gfx12 support.
       '';

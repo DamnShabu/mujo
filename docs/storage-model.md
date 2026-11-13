@@ -1,12 +1,12 @@
 # Mujo Storage & Persistence Model
 
-This document specifies the storage layout, persistence classification, encrypted container vault architecture, swap leakage prevention, and snapshot discipline in Mujo.
+This document specifies the storage layout, persistence classification, swap leakage prevention, and snapshot discipline in Mujo.
 
 ---
 
 ## 1. Storage Architecture & Partition Layout
 
-Mujo runs on a partitioned layout managed by Disko without requiring destructive repartitioning to achieve strong confidentiality:
+Mujo runs on a partitioned layout managed by Disko. Only swap is encrypted; `/persist` and `/nix` are plain btrfs:
 
 ```
 GPT Disk Partition Table
@@ -16,33 +16,15 @@ GPT Disk Partition Table
      └── Btrfs Subvolumes:
           ├── /root    ── (Unmounted / wiped; root is tmpfs)
           ├── /persist ── Persistent host data (zstd:1, noatime)
-          │    └── secure/
-          │         └── mujo-vault.luks  ── LUKS2 Encrypted Container
+          │    └── secure/   ── 0700 root (polkit PIN hash)
           └── /nix     ── Nix Store (zstd:1, noatime)
 ```
 
-### In-Place LUKS2 Container Vault
+### Secrets at rest
 
-```
-                    Btrfs Filesystem (/persist)
-                                │
-                    /persist/secure/mujo-vault.luks
-                                │
-                     LUKS2 Crypto Boundary (Argon2id KDF + AES-XTS)
-                                │
-                    ┌───────────▼───────────┐
-                    │    Decrypted Vault    │
-                    │   (/run/mujo/vault)   │
-                    └───────────┬───────────┘
-                                │
-    ┌───────────────────────────┼───────────────────────────┐
-    │                           │                           │
-    ▼                           ▼                           ▼
-credentials/                ssh/ & gpg/             browser-secrets/
-(tokens, API keys)        (private keyrings)       (Vaultwarden, cookies)
-```
+There is no encrypted container. An earlier LUKS2 vault (`/persist/secure/mujo-vault.luks`) and the credential broker that read from it were removed as unused; a container file left behind on an existing install is no longer managed and can be deleted with `sudo rm` once it is known to be empty.
 
-The vault file `/persist/secure/mujo-vault.luks` is formatted as a LUKS2 volume formatted with Ext4 or Btrfs inside the container. It is unlocked into memory at `/run/mujo/vault` during user login.
+Anything written under a persisted path is therefore plaintext on disk to someone holding the SSD. Secrets belong in the login keyring (gnome-keyring, encrypted with the login password), and `mujo-inventory` reports the ones it finds on `/persist`.
 
 ---
 
@@ -52,13 +34,13 @@ Every path across the system falls into one of three classifications:
 
 | Category | Storage Location | Examples | Protection Strategy |
 |---|---|---|---|
-| **Persistent + Encrypted** | `/run/mujo/vault/` (stored in LUKS2 container) | `~/.ssh/id_*`, `~/.gnupg/`, API tokens, browser passwords, private documents | AES-256-XTS, Argon2id KDF, strict 0700 permissions, mediated access |
+| **Persistent + Secret** | login keyring (`~/.local/share/keyrings`, under `/persist`) | API tokens, app passwords | Encrypted by gnome-keyring with the login password |
 | **Persistent + Non-Sensitive** | `/persist/` (Btrfs subvolume) | `/etc/nixos/`, system preferences, network connection names, package configurations | Standard POSIX DAC + user permissions |
 | **Ephemeral** | `tmpfs` (RAM) | `/`, `/tmp`, `/run`, coredumps, application scratch caches | Destroyed on shutdown/reboot |
 
 ### Prohibited Leakage Paths
 The following locations must never store persistent plaintext secrets:
-- `/persist/` outside the `.luks` container
+- `/persist/` outside the login keyring
 - `/var/log/` and `journald`
 - Unencrypted swap partitions
 - Crash dump / core dump files
@@ -83,7 +65,4 @@ The following locations must never store persistent plaintext secrets:
 
 ## 4. Btrfs Snapshot Discipline
 
-Using a file-backed LUKS2 container on Btrfs provides a critical security advantage:
-- When automated Btrfs snapshots of `/persist` are taken (e.g. via snapper or btrbk), snapshots capture only the **encrypted container file's blocks**.
-- Snapshots never capture plaintext secrets.
-- Deleting a secret inside the unlocked vault securely frees the sector inside the virtual filesystem without leaving historic plaintext in underlying Btrfs snapshot trees.
+Snapshots of `/persist` (snapper, btrbk) capture whatever plaintext the subvolume holds, and keep it after the live file is deleted. Before turning snapshots on, run `mujo-inventory` and move what it finds into the keyring; a secret deleted later survives in every snapshot taken while it existed.

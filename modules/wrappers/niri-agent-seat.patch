@@ -1,0 +1,1052 @@
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+index 0aa3cb4..8ec11f6 100644
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -119,6 +119,8 @@ pub enum Request {
+     OverviewState,
+     /// Request information about screencasts.
+     Casts,
++    /// Request information about the agent seat.
++    AgentSeat,
+ }
+ 
+ /// Reply from niri to client.
+@@ -165,6 +167,40 @@ pub enum Response {
+     OverviewState(Overview),
+     /// Information about screencasts.
+     Casts(Vec<Cast>),
++    /// Information about the agent seat, if niri runs with one.
++    AgentSeat(Option<AgentSeat>),
++}
++
++/// The agent seat: a second wl_seat, named `agent`, with a pointer and a keyboard of its own.
++///
++/// Only virtual pointers and keyboards made for this seat move its pointer and type into its
++/// keyboard focus; the user's pointer, keyboard focus and layout are left alone. A client hears it
++/// only if it listens to more than one seat.
++#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
++#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
++pub struct AgentSeat {
++    /// Name of the wl_seat.
++    pub name: String,
++    /// Where its pointer is, in the global logical coordinate space.
++    pub pointer: (f64, f64),
++    /// Id of the window under its pointer, if any.
++    pub pointer_window_id: Option<u64>,
++    /// Id of the window with its keyboard focus, if any.
++    pub keyboard_window_id: Option<u64>,
++    /// Every window, and whether its client has a pointer and a keyboard on this seat.
++    pub windows: Vec<AgentSeatWindow>,
++}
++
++/// Whether a window's client hears the agent seat.
++#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
++#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
++pub struct AgentSeatWindow {
++    /// Id of the window.
++    pub id: u64,
++    /// Its client has a `wl_pointer` on the agent seat.
++    pub pointer: bool,
++    /// Its client has a `wl_keyboard` on the agent seat.
++    pub keyboard: bool,
+ }
+ 
+ /// Overview information.
+diff --git a/src/agent_seat.rs b/src/agent_seat.rs
+new file mode 100644
+index 0000000..e4a6399
+--- /dev/null
++++ b/src/agent_seat.rs
+@@ -0,0 +1,625 @@
++//! A second seat, for an agent: an assistant that uses the desktop beside you.
++//!
++//! The agent gets a wl_seat of its own, named `agent`, with a pointer and a keyboard. Only
++//! virtual devices made for that seat drive it: wlr-virtual-pointer pointers created with the
++//! agent's wl_seat (handled here), and virtual keyboards created with it (Smithay already sends
++//! their keys to the keyboard focus of the seat they were made for). So the agent has its own
++//! cursor and its own keyboard focus: your cursor does not move, your focused window does not
++//! change, and the layout is left alone.
++//!
++//! Its limits, on purpose:
++//! - it is a seat for clients only: it never runs niri's binds, gestures, hot corners,
++//!   focus-follows-mouse or interactive move and resize, and it never changes the layout's focus.
++//!   Its keyboard goes to the window under its pointer (or a layer surface there that takes the
++//!   keyboard), and nowhere else. Activation tokens it gives rise to while it is at work only
++//!   mark a window urgent, so a link it opens does not take your focus either.
++//! - while the session is locked it has no focus at all and its pointer events are dropped.
++//! - only clients that listen to more than one seat hear it (GTK, Qt, SDL3…). Those that bind the
++//!   first wl_seat only (Chromium and Electron, GLFW apps such as kitty) never see it;
++//!   `niri msg agent-seat` says, for every window, whether its client has a pointer and a
++//!   keyboard on it.
++//! - its cursor is the theme's, in mint, in the shape the client names (a client's own cursor
++//!   surface is not drawn: the arrow then), and it goes after a few idle seconds.
++//! - NIRI_AGENT_SEAT=0 in niri's environment leaves the seat out altogether.
++
++use std::cell::RefCell;
++use std::collections::{HashMap, VecDeque};
++use std::time::Duration;
++
++use smithay::backend::allocator::Fourcc;
++use smithay::backend::input::{
++    AbsolutePositionEvent, Axis, AxisSource, Event, PointerAxisEvent, PointerButtonEvent,
++    PointerMotionEvent,
++};
++use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
++use smithay::desktop::{
++    find_popup_root_surface, PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab,
++    PopupUngrabStrategy,
++};
++use smithay::input::keyboard::XkbConfig;
++use smithay::input::pointer::{
++    AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, Focus, MotionEvent,
++};
++use smithay::input::{Seat, SeatState};
++use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
++use smithay::reexports::calloop::RegistrationToken;
++use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
++use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
++use smithay::reexports::wayland_server::{DisplayHandle, Resource};
++use smithay::utils::{IsAlive, Logical, Physical, Point, Rectangle, Serial, Transform, SERIAL_COUNTER};
++use smithay::wayland::seat::WaylandFocus;
++
++use crate::cursor::{CursorManager, XCursor};
++use crate::niri::{PointContents, State};
++use crate::protocols::virtual_pointer::{
++    VirtualPointerAxisEvent, VirtualPointerButtonEvent, VirtualPointerMotionAbsoluteEvent,
++    VirtualPointerMotionEvent,
++};
++
++/// The agent's wl_seat name; clients find the seat by it.
++pub const SEAT_NAME: &str = "agent";
++
++/// How long the agent's cursor stays on screen after its last event.
++const CURSOR_LINGER: Duration = Duration::from_secs(6);
++
++/// How many of the agent's last serials are kept, to know its popup grabs by.
++const SERIALS_KEPT: usize = 64;
++
++/// The agent's cursor colour, red green blue: the theme's dark fill becomes this.
++const MINT: [u32; 3] = [0x3d, 0xdc, 0x97];
++
++pub struct AgentSeat {
++    pub seat: Seat<State>,
++    /// The cursor the client under the agent's pointer asked for.
++    pub cursor_image: CursorImageStatus,
++    cursor_visible: bool,
++    hide_timer: Option<RegistrationToken>,
++    /// The serials of its last pointer events, newest last.
++    serials: VecDeque<Serial>,
++    /// The theme's cursors, tinted, by shape and scale: one buffer per frame.
++    tinted: RefCell<HashMap<(CursorIcon, i32), Vec<MemoryRenderBuffer>>>,
++}
++
++impl AgentSeat {
++    /// The agent seat, unless NIRI_AGENT_SEAT says to leave it out.
++    pub fn new(
++        seat_state: &mut SeatState<State>,
++        display_handle: &DisplayHandle,
++        xkb: XkbConfig,
++        repeat_delay: i32,
++        repeat_rate: i32,
++    ) -> Option<Self> {
++        if let Ok(value) = std::env::var("NIRI_AGENT_SEAT") {
++            if matches!(value.trim(), "0" | "off" | "false" | "no") {
++                info!("NIRI_AGENT_SEAT={value}: no agent seat");
++                return None;
++            }
++        }
++
++        let mut seat = seat_state.new_wl_seat(display_handle, SEAT_NAME);
++        if let Err(err) = seat.add_keyboard(xkb, repeat_delay, repeat_rate) {
++            warn!("error adding the agent seat's keyboard ({err:?}), trying the default keymap");
++            if let Err(err) = seat.add_keyboard(XkbConfig::default(), repeat_delay, repeat_rate) {
++                warn!("error adding the agent seat's keyboard: {err:?}");
++                return None;
++            }
++        }
++        seat.add_pointer();
++
++        Some(Self {
++            seat,
++            cursor_image: CursorImageStatus::default_named(),
++            cursor_visible: false,
++            hide_timer: None,
++            serials: VecDeque::with_capacity(SERIALS_KEPT),
++            tinted: RefCell::new(HashMap::new()),
++        })
++    }
++
++    fn note_serial(&mut self, serial: Serial) {
++        if self.serials.len() == SERIALS_KEPT {
++            self.serials.pop_front();
++        }
++        self.serials.push_back(serial);
++    }
++
++    /// Whether `serial` was given with one of the agent's last pointer events.
++    pub fn gave(&self, serial: Serial) -> bool {
++        self.serials.contains(&serial)
++    }
++
++    /// Whether `wl_seat` is the agent's.
++    pub fn is(&self, wl_seat: &WlSeat) -> bool {
++        Seat::<State>::from_resource(wl_seat).is_some_and(|seat| seat == self.seat)
++    }
++
++    /// Whether the agent used its pointer in the last few seconds (its cursor is shown).
++    pub fn is_active(&self) -> bool {
++        self.cursor_visible
++    }
++
++    pub fn location(&self) -> Point<f64, Logical> {
++        self.seat.get_pointer().unwrap().current_location()
++    }
++
++    /// Forgets the tinted cursors (the cursor theme or size changed).
++    pub fn clear_cursor_cache(&self) {
++        self.tinted.borrow_mut().clear();
++    }
++
++    /// The agent's cursor at `scale`, tinted, and its hotspot; `None` while it is not shown.
++    pub fn render_cursor(
++        &self,
++        cursors: &CursorManager,
++        scale: i32,
++        millis: u32,
++    ) -> Option<(MemoryRenderBuffer, Point<i32, Physical>)> {
++        if !self.cursor_visible {
++            return None;
++        }
++
++        let wanted = match &self.cursor_image {
++            CursorImageStatus::Hidden => return None,
++            CursorImageStatus::Named(icon) => *icon,
++            CursorImageStatus::Surface(_) => CursorIcon::Default,
++        };
++        let (icon, cursor) = match cursors.get_cursor_with_name(wanted, scale) {
++            Some(cursor) => (wanted, cursor),
++            None => (CursorIcon::Default, cursors.get_default_cursor(scale)),
++        };
++
++        let (idx, frame) = cursor.frame(millis);
++        let hotspot = XCursor::hotspot(frame);
++        let mut tinted = self.tinted.borrow_mut();
++        let frames = tinted.entry((icon, scale)).or_insert_with(|| {
++            cursor
++                .frames()
++                .iter()
++                .map(|frame| {
++                    MemoryRenderBuffer::from_slice(
++                        &tint(&frame.pixels_rgba),
++                        Fourcc::Argb8888,
++                        (frame.width as i32, frame.height as i32),
++                        scale,
++                        Transform::Normal,
++                        None,
++                    )
++                })
++                .collect()
++        });
++        Some((frames.get(idx)?.clone(), hotspot))
++    }
++}
++
++/// A cursor image in mint: its dark pixels take the colour, its light ones (the outline) stay.
++/// The pixels are premultiplied Argb8888, so B, G, R, A in memory.
++fn tint(pixels: &[u8]) -> Vec<u8> {
++    let mut out = pixels.to_vec();
++    for px in out.chunks_exact_mut(4) {
++        let alpha = u32::from(px[3]);
++        if alpha == 0 {
++            continue;
++        }
++        let light = ((u32::from(px[0]) + u32::from(px[1]) + u32::from(px[2])) / 3).min(alpha);
++        let dark = alpha - light;
++        let [r, g, b] = MINT;
++        px[0] = (light + dark * b / 255).min(255) as u8;
++        px[1] = (light + dark * g / 255).min(255) as u8;
++        px[2] = (light + dark * r / 255).min(255) as u8;
++    }
++    out
++}
++
++/// Where a click on `under` puts the agent's keyboard: a window, or a layer surface that takes
++/// the keyboard. `None` leaves it where it was (a bar, the background, a gap).
++fn keyboard_target(under: &PointContents) -> Option<WlSurface> {
++    if let Some((window, _)) = &under.window {
++        return window.wl_surface().map(|surface| surface.into_owned());
++    }
++    if let Some(layer) = &under.layer {
++        if layer.can_receive_keyboard_focus() {
++            return Some(layer.wl_surface().clone());
++        }
++    }
++    None
++}
++
++impl State {
++    fn agent_seat(&self) -> Option<Seat<State>> {
++        self.niri.agent_seat.as_ref().map(|agent| agent.seat.clone())
++    }
++
++    /// Whether `wl_seat` is the agent's.
++    pub fn is_agent_seat(&self, wl_seat: &WlSeat) -> bool {
++        self.niri
++            .agent_seat
++            .as_ref()
++            .is_some_and(|agent| agent.is(wl_seat))
++    }
++
++    /// Whether a virtual pointer was made for the agent's seat.
++    pub fn is_agent_device(&self, device: &crate::protocols::virtual_pointer::VirtualPointer) -> bool {
++        device.seat().is_some_and(|seat| self.is_agent_seat(seat))
++    }
++
++    /// The box every output fits in.
++    fn agent_outputs_box(&self) -> Option<Rectangle<i32, Logical>> {
++        let space = &self.niri.global_space;
++        space
++            .outputs()
++            .filter_map(|output| space.output_geometry(output))
++            .reduce(|a, b| a.merge(b))
++    }
++
++    pub fn agent_pointer_motion(&mut self, event: VirtualPointerMotionEvent) {
++        let Some(seat) = self.agent_seat() else {
++            return;
++        };
++        let pos = seat.get_pointer().unwrap().current_location()
++            + Point::from((event.delta_x(), event.delta_y()));
++        self.agent_pointer_move_to(pos, event.time_msec());
++    }
++
++    pub fn agent_pointer_motion_absolute(&mut self, event: VirtualPointerMotionAbsoluteEvent) {
++        // Onto the output the pointer was made for, else onto the box every output fits in.
++        let geo = event
++            .device()
++            .output()
++            .and_then(|output| self.niri.global_space.output_geometry(output))
++            .or_else(|| self.agent_outputs_box());
++        let Some(geo) = geo else {
++            return;
++        };
++        let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
++        self.agent_pointer_move_to(pos, event.time_msec());
++    }
++
++    fn agent_pointer_move_to(&mut self, pos: Point<f64, Logical>, time: u32) {
++        let Some(seat) = self.agent_seat() else {
++            return;
++        };
++        if self.niri.is_locked() {
++            self.agent_seat_release();
++            return;
++        }
++
++        let pos = match self.agent_outputs_box() {
++            Some(geo) => Point::from((
++                pos.x.clamp(geo.loc.x as f64, (geo.loc.x + geo.size.w) as f64 - 1.),
++                pos.y.clamp(geo.loc.y as f64, (geo.loc.y + geo.size.h) as f64 - 1.),
++            )),
++            None => pos,
++        };
++
++        let under = self.niri.contents_under(pos);
++        let pointer = seat.get_pointer().unwrap();
++        let serial = SERIAL_COUNTER.next_serial();
++        self.agent_note_serial(serial);
++        let event = MotionEvent {
++            location: pos,
++            serial,
++            time,
++        };
++        pointer.motion(self, under.surface.clone(), &event);
++        // A grab that has ended (a menu closed from the keyboard) takes the first motion after it
++        // only to let go: move again, or the next click lands where the pointer was.
++        if pointer.current_location() != pos {
++            pointer.motion(self, under.surface.clone(), &event);
++        }
++        pointer.frame(self);
++        // Its keyboard follows its pointer from window to window (not while a button or a menu
++        // holds the pointer).
++        if !pointer.is_grabbed() {
++            self.agent_keyboard_to(&seat, keyboard_target(&under), serial);
++        }
++        self.agent_cursor_seen();
++    }
++
++    /// Gives the agent's keyboard to `target`, when there is one and it does not have it.
++    fn agent_keyboard_to(&mut self, seat: &Seat<State>, target: Option<WlSurface>, serial: Serial) {
++        let Some(target) = target else {
++            return;
++        };
++        let keyboard = seat.get_keyboard().unwrap();
++        if keyboard.is_grabbed() || keyboard.current_focus().as_ref() == Some(&target) {
++            return;
++        }
++        keyboard.set_focus(self, Some(target), serial);
++    }
++
++    /// The pointer's focus again, at the same place: what is under it may have moved.
++    fn agent_pointer_refresh(&mut self, time: u32) {
++        let Some(seat) = self.agent_seat() else {
++            return;
++        };
++        let pos = seat.get_pointer().unwrap().current_location();
++        self.agent_pointer_move_to(pos, time);
++    }
++
++    pub fn agent_pointer_button(&mut self, event: VirtualPointerButtonEvent) {
++        let Some(seat) = self.agent_seat() else {
++            return;
++        };
++        if self.niri.is_locked() {
++            self.agent_seat_release();
++            return;
++        }
++
++        let pointer = seat.get_pointer().unwrap();
++        if !pointer.is_grabbed() {
++            self.agent_pointer_refresh(event.time_msec());
++        }
++
++        let serial = SERIAL_COUNTER.next_serial();
++        self.agent_note_serial(serial);
++        let state = event.state();
++        if state == smithay::backend::input::ButtonState::Pressed && !pointer.is_grabbed() {
++            let under = self.niri.contents_under(pointer.current_location());
++            self.agent_keyboard_to(&seat, keyboard_target(&under), serial);
++        }
++
++        pointer.button(
++            self,
++            &ButtonEvent {
++                button: event.button_code(),
++                state,
++                serial,
++                time: event.time_msec(),
++            },
++        );
++        pointer.frame(self);
++        self.agent_cursor_seen();
++    }
++
++    pub fn agent_pointer_axis(&mut self, event: VirtualPointerAxisEvent) {
++        let Some(seat) = self.agent_seat() else {
++            return;
++        };
++        if self.niri.is_locked() {
++            self.agent_seat_release();
++            return;
++        }
++
++        let pointer = seat.get_pointer().unwrap();
++        if !pointer.is_grabbed() {
++            self.agent_pointer_refresh(event.time_msec());
++        }
++
++        let source = event.source();
++        let mut frame = AxisFrame::new(event.time_msec()).source(source);
++        for axis in [Axis::Horizontal, Axis::Vertical] {
++            let v120 = event.amount_v120(axis);
++            let amount = event
++                .amount(axis)
++                .unwrap_or_else(|| v120.unwrap_or(0.) / 120. * 15.);
++            if amount != 0. {
++                frame = frame
++                    .relative_direction(axis, event.relative_direction(axis))
++                    .value(axis, amount);
++                if let Some(v120) = v120 {
++                    frame = frame.v120(axis, v120 as i32);
++                }
++            } else if source == AxisSource::Finger {
++                frame = frame.stop(axis);
++            }
++        }
++
++        pointer.axis(self, frame);
++        pointer.frame(self);
++        self.agent_cursor_seen();
++    }
++
++    fn agent_note_serial(&mut self, serial: Serial) {
++        if let Some(agent) = self.niri.agent_seat.as_mut() {
++            agent.note_serial(serial);
++        }
++    }
++
++    /// Whether a popup grab that names your seat is the agent's after all. Some clients name
++    /// their first seat whoever opened the popup (GTK 4's popovers do). It is the agent's when its
++    /// serial came with one of the agent's pointer events, or when the popup's window has the
++    /// agent's keyboard and not yours.
++    pub fn is_agent_popup(&self, popup: &PopupKind, serial: Serial) -> bool {
++        let Some(agent) = &self.niri.agent_seat else {
++            return false;
++        };
++        if agent.gave(serial) {
++            return true;
++        }
++        let Ok(root) = find_popup_root_surface(popup) else {
++            return false;
++        };
++        let agent_has = agent.seat.get_keyboard().unwrap().current_focus().as_ref() == Some(&root);
++        let yours = self.niri.seat.get_keyboard().unwrap().current_focus().as_ref() == Some(&root)
++            || self
++                .niri
++                .layout
++                .focus()
++                .is_some_and(|mapped| *mapped.toplevel().wl_surface() == root);
++        agent_has && !yours
++    }
++
++    /// An xdg_popup grab asked with the agent's seat: it grabs the agent's pointer and keyboard,
++    /// never yours.
++    pub fn agent_popup_grab(&mut self, popup: PopupKind, serial: Serial) {
++        let Some(seat) = self.agent_seat() else {
++            return;
++        };
++        let Ok(root) = find_popup_root_surface(&popup) else {
++            trace!("ignoring agent popup grab because no root surface");
++            return;
++        };
++        if self.niri.is_locked() {
++            let _ = PopupManager::dismiss_popup(&root, &popup);
++            return;
++        }
++
++        let mut grab = match self.niri.popups.grab_popup(root, popup, &seat, serial) {
++            Ok(grab) => grab,
++            Err(err) => {
++                trace!("ignoring agent popup grab: {err:?}");
++                return;
++            }
++        };
++
++        let keyboard = seat.get_keyboard().unwrap();
++        let pointer = seat.get_pointer().unwrap();
++        let keyboard_grab_mismatches = keyboard.is_grabbed()
++            && !(keyboard.has_grab(serial)
++                || grab.previous_serial().is_none_or(|s| keyboard.has_grab(s)));
++        let pointer_grab_mismatches = pointer.is_grabbed()
++            && !(pointer.has_grab(serial)
++                || grab.previous_serial().is_none_or(|s| pointer.has_grab(s)));
++        if keyboard_grab_mismatches || pointer_grab_mismatches {
++            trace!("ignoring agent popup grab because of current grab mismatch");
++            grab.ungrab(PopupUngrabStrategy::All);
++            return;
++        }
++
++        keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
++        pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
++    }
++
++    /// Takes all focus from the agent: no keyboard focus, nothing under its pointer.
++    pub fn agent_seat_release(&mut self) {
++        let Some(seat) = self.agent_seat() else {
++            return;
++        };
++        let serial = SERIAL_COUNTER.next_serial();
++
++        let keyboard = seat.get_keyboard().unwrap();
++        if keyboard.is_grabbed() {
++            keyboard.unset_grab(self);
++        }
++        if keyboard.current_focus().is_some() {
++            keyboard.set_focus(self, None, serial);
++        }
++
++        let pointer = seat.get_pointer().unwrap();
++        if pointer.is_grabbed() {
++            pointer.unset_grab(self, serial, 0);
++        }
++        if pointer.current_focus().is_some() {
++            let location = pointer.current_location();
++            pointer.motion(
++                self,
++                None,
++                &MotionEvent {
++                    location,
++                    serial,
++                    time: 0,
++                },
++            );
++            pointer.frame(self);
++        }
++    }
++
++    /// Run with every keyboard focus update: the agent has no focus while the session is locked,
++    /// and none on a surface that is gone.
++    pub fn agent_seat_refresh(&mut self) {
++        let Some(seat) = self.agent_seat() else {
++            return;
++        };
++        if self.niri.is_locked() {
++            self.agent_seat_release();
++            return;
++        }
++        let keyboard = seat.get_keyboard().unwrap();
++        if keyboard
++            .current_focus()
++            .is_some_and(|surface| !surface.alive())
++        {
++            keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
++        }
++    }
++
++    /// The cursor shows, and goes after CURSOR_LINGER without events.
++    fn agent_cursor_seen(&mut self) {
++        let old = self.niri.agent_seat.as_mut().and_then(|agent| {
++            agent.cursor_visible = true;
++            agent.hide_timer.take()
++        });
++        if let Some(token) = old {
++            self.niri.event_loop.remove(token);
++        }
++
++        let token = self
++            .niri
++            .event_loop
++            .insert_source(Timer::from_duration(CURSOR_LINGER), |_, _, state| {
++                if let Some(agent) = state.niri.agent_seat.as_mut() {
++                    agent.hide_timer = None;
++                    agent.cursor_visible = false;
++                }
++                state.niri.queue_redraw_all();
++                TimeoutAction::Drop
++            })
++            .unwrap();
++        if let Some(agent) = self.niri.agent_seat.as_mut() {
++            agent.hide_timer = Some(token);
++        }
++
++        // FIXME: redraw only the outputs under the old and the new place.
++        self.niri.queue_redraw_all();
++    }
++
++    /// What `niri msg agent-seat` answers.
++    pub fn agent_seat_info(&self) -> Option<niri_ipc::AgentSeat> {
++        let seat = self.agent_seat()?;
++        let pointer = seat.get_pointer().unwrap();
++        let keyboard = seat.get_keyboard().unwrap();
++        let display = &self.niri.display_handle;
++
++        let window_of = |surface: Option<WlSurface>| {
++            let root = self.niri.find_root_shell_surface(&surface?);
++            let (mapped, _) = self.niri.layout.find_window_and_output(&root)?;
++            Some(mapped.id().get())
++        };
++
++        let windows = self
++            .niri
++            .layout
++            .windows()
++            .map(|(_, mapped)| {
++                let client = display.get_client(mapped.toplevel().wl_surface().id()).ok();
++                let (has_pointer, has_keyboard) = client.map_or((false, false), |client| {
++                    (
++                        pointer.client_pointers(&client).next().is_some(),
++                        keyboard.client_keyboards(&client).next().is_some(),
++                    )
++                });
++                niri_ipc::AgentSeatWindow {
++                    id: mapped.id().get(),
++                    pointer: has_pointer,
++                    keyboard: has_keyboard,
++                }
++            })
++            .collect();
++
++        let location = pointer.current_location();
++        Some(niri_ipc::AgentSeat {
++            name: SEAT_NAME.to_owned(),
++            pointer: (location.x, location.y),
++            pointer_window_id: window_of(pointer.current_focus()),
++            keyboard_window_id: window_of(keyboard.current_focus()),
++            windows,
++        })
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn tint_keeps_light_and_clear_pixels() {
++        // B G R A: opaque white, clear, opaque black, half-covered black.
++        let pixels = [255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 128];
++        let out = tint(&pixels);
++        assert_eq!(&out[0..4], &[255, 255, 255, 255]);
++        assert_eq!(&out[4..8], &[0, 0, 0, 0]);
++        assert_eq!(&out[8..12], &[0x97, 0xdc, 0x3d, 255]);
++        let half = |c: u32| (c * 128 / 255) as u8;
++        assert_eq!(&out[12..16], &[half(0x97), half(0xdc), half(0x3d), 128]);
++    }
++}
+diff --git a/src/cli.rs b/src/cli.rs
+index 308b312..206e1d6 100644
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -79,6 +79,8 @@ pub enum Msg {
+     PickWindow,
+     /// Pick a color from the screen with the mouse.
+     PickColor,
++    /// Print the agent seat: its pointer, its keyboard focus, and the windows that hear it.
++    AgentSeat,
+     /// Perform an action.
+     Action {
+         #[command(subcommand)]
+diff --git a/src/handlers/mod.rs b/src/handlers/mod.rs
+index 3532078..eb543d4 100644
+--- a/src/handlers/mod.rs
++++ b/src/handlers/mod.rs
+@@ -12,7 +12,7 @@ use std::time::Duration;
+ 
+ use smithay::backend::allocator::dmabuf::Dmabuf;
+ use smithay::backend::drm::DrmNode;
+-use smithay::backend::input::{InputEvent, TabletToolDescriptor};
++use smithay::backend::input::{Event as _, InputEvent, TabletToolDescriptor};
+ use smithay::desktop::{PopupKind, PopupManager};
+ use smithay::input::dnd::{self, DnDGrab, DndGrabHandler, DndTarget};
+ use smithay::input::pointer::{CursorIcon, CursorImageStatus, Focus, PointerHandle};
+@@ -107,7 +107,16 @@ impl SeatHandler for State {
+         &mut self.niri.seat_state
+     }
+ 
+-    fn cursor_image(&mut self, _seat: &Seat<Self>, mut image: CursorImageStatus) {
++    fn cursor_image(&mut self, seat: &Seat<Self>, mut image: CursorImageStatus) {
++        // The agent's cursor is its own; it never changes yours.
++        if let Some(agent) = self.niri.agent_seat.as_mut() {
++            if *seat == agent.seat {
++                agent.cursor_image = image;
++                self.niri.queue_redraw_all();
++                return;
++            }
++        }
++
+         // FIXME: this hack should be removable once the screenshot UI is tracked with a
+         // PointerFocus properly.
+         if self.niri.screenshot_ui.is_open() {
+@@ -668,21 +677,35 @@ impl VirtualPointerHandler for State {
+         &mut self.niri.virtual_pointer_state
+     }
+ 
++    // A virtual pointer made for the agent's seat drives that seat, and nothing of yours.
++
+     fn on_virtual_pointer_motion(&mut self, event: VirtualPointerMotionEvent) {
++        if self.is_agent_device(&event.device()) {
++            return self.agent_pointer_motion(event);
++        }
+         self.process_input_event(InputEvent::<VirtualPointerInputBackend>::PointerMotion { event });
+     }
+ 
+     fn on_virtual_pointer_motion_absolute(&mut self, event: VirtualPointerMotionAbsoluteEvent) {
++        if self.is_agent_device(&event.device()) {
++            return self.agent_pointer_motion_absolute(event);
++        }
+         self.process_input_event(
+             InputEvent::<VirtualPointerInputBackend>::PointerMotionAbsolute { event },
+         );
+     }
+ 
+     fn on_virtual_pointer_button(&mut self, event: VirtualPointerButtonEvent) {
++        if self.is_agent_device(&event.device()) {
++            return self.agent_pointer_button(event);
++        }
+         self.process_input_event(InputEvent::<VirtualPointerInputBackend>::PointerButton { event });
+     }
+ 
+     fn on_virtual_pointer_axis(&mut self, event: VirtualPointerAxisEvent) {
++        if self.is_agent_device(&event.device()) {
++            return self.agent_pointer_axis(event);
++        }
+         self.process_input_event(InputEvent::<VirtualPointerInputBackend>::PointerAxis { event });
+     }
+ }
+@@ -784,10 +807,23 @@ impl XdgActivationHandler for State {
+             data.user_data.insert_if_missing(|| UrgentOnlyMarker);
+             return true;
+         };
+-        let Some(seat) = Seat::<State>::from_resource(&seat) else {
++        let Some(mut seat) = Seat::<State>::from_resource(&seat) else {
+             return false;
+         };
+ 
++        // What the agent does may mark a window urgent, never take your focus. A client that binds
++        // every seat may name the last one it saw in a token whoever acted (Firefox keeps the last
++        // one): while the agent is idle, such a token is checked against your seat instead.
++        if let Some(agent) = &self.niri.agent_seat {
++            if agent.seat == seat {
++                if agent.is_active() {
++                    data.user_data.insert_if_missing(|| UrgentOnlyMarker);
++                    return true;
++                }
++                seat = self.niri.seat.clone();
++            }
++        }
++
+         // Widely-used clients such as Discord and Telegram make new tokens (with invalid serials)
+         // upon clicking on their tray icon or on their notification. This debug flag makes that
+         // work.
+diff --git a/src/handlers/xdg_shell.rs b/src/handlers/xdg_shell.rs
+index 38440c9..8303293 100644
+--- a/src/handlers/xdg_shell.rs
++++ b/src/handlers/xdg_shell.rs
+@@ -266,8 +266,11 @@ impl XdgShellHandler for State {
+         surface.send_repositioned(token);
+     }
+ 
+-    fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, serial: Serial) {
++    fn grab(&mut self, surface: PopupSurface, seat: WlSeat, serial: Serial) {
+         let popup = PopupKind::Xdg(surface);
++        if self.is_agent_seat(&seat) || self.is_agent_popup(&popup, serial) {
++            return self.agent_popup_grab(popup, serial);
++        }
+         let Ok(root) = find_popup_root_surface(&popup) else {
+             trace!("ignoring popup grab because no root surface");
+             return;
+diff --git a/src/ipc/client.rs b/src/ipc/client.rs
+index 40a58ef..c85edc6 100644
+--- a/src/ipc/client.rs
++++ b/src/ipc/client.rs
+@@ -36,6 +36,7 @@ pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
+         Msg::FocusedOutput => Request::FocusedOutput,
+         Msg::PickWindow => Request::PickWindow,
+         Msg::PickColor => Request::PickColor,
++        Msg::AgentSeat => Request::AgentSeat,
+         Msg::Action { action } => Request::Action(action.clone()),
+         Msg::Output { output, action } => Request::Output {
+             output: output.clone(),
+@@ -280,6 +281,38 @@ pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
+                 println!("No output is focused.");
+             }
+         }
++        Msg::AgentSeat => {
++            let Response::AgentSeat(agent) = response else {
++                bail!("unexpected response: expected AgentSeat, got {response:?}");
++            };
++
++            if json {
++                let agent = serde_json::to_string(&agent).context("error formatting response")?;
++                println!("{agent}");
++                return Ok(());
++            }
++
++            let Some(agent) = agent else {
++                println!("niri runs without an agent seat.");
++                return Ok(());
++            };
++
++            let window = |id: Option<u64>| id.map_or(String::from("none"), |id| id.to_string());
++            println!("Seat \"{}\":", agent.name);
++            println!("  Pointer at: {:.0}, {:.0}", agent.pointer.0, agent.pointer.1);
++            println!("  Pointer over window: {}", window(agent.pointer_window_id));
++            println!("  Keyboard focus window: {}", window(agent.keyboard_window_id));
++            println!("  Windows:");
++            for w in &agent.windows {
++                let hears = match (w.pointer, w.keyboard) {
++                    (true, true) => "hears its pointer and keyboard",
++                    (true, false) => "hears its pointer only",
++                    (false, true) => "hears its keyboard only",
++                    (false, false) => "does not hear it (its client listens to one seat)",
++                };
++                println!("    {}: {hears}", w.id);
++            }
++        }
+         Msg::PickWindow => {
+             let Response::PickedWindow(window) = response else {
+                 bail!("unexpected response: expected PickedWindow, got {response:?}");
+diff --git a/src/ipc/server.rs b/src/ipc/server.rs
+index db71da6..b31f4ac 100644
+--- a/src/ipc/server.rs
++++ b/src/ipc/server.rs
+@@ -418,6 +418,15 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
+ 
+             Response::OutputConfigChanged(response)
+         }
++        Request::AgentSeat => {
++            let (tx, rx) = async_channel::bounded(1);
++            ctx.event_loop.insert_idle(move |state| {
++                let _ = tx.send_blocking(state.agent_seat_info());
++            });
++            let result = rx.recv().await;
++            let agent = result.map_err(|_| String::from("error getting agent seat info"))?;
++            Response::AgentSeat(agent)
++        }
+         Request::FocusedOutput => {
+             let (tx, rx) = async_channel::bounded(1);
+             ctx.event_loop.insert_idle(move |state| {
+diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
+index 007bcaf..58a9dae 100644
+--- a/src/layout/scrolling.rs
++++ b/src/layout/scrolling.rs
+@@ -2418,18 +2418,30 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+     }
+ 
+     pub fn tiles_with_ipc_layouts(&self) -> impl Iterator<Item = (&Tile<W>, WindowLayout)> {
++        // Where each tile is once the view has settled: the view's target, not its animation, so
++        // that a scroll changes the layouts once rather than every frame. (Patched in for the
++        // agent seat: an agent finds a tiled window on the screen without focusing it.)
++        let scale = self.scale;
++        let view_x = -self.target_view_pos();
++        let col_xs: Vec<f64> = self.column_xs(self.data.iter().copied()).collect();
+         self.columns
+             .iter()
+             .enumerate()
+             .flat_map(move |(col_idx, col)| {
+-                col.tiles().enumerate().map(move |(tile_idx, (tile, _))| {
+-                    let layout = WindowLayout {
+-                        // Our indices are 1-based, consistent with the actions.
+-                        pos_in_scrolling_layout: Some((col_idx + 1, tile_idx + 1)),
+-                        ..tile.ipc_layout_template()
+-                    };
+-                    (tile, layout)
+-                })
++                let col_x = col_xs[col_idx];
++                col.tiles()
++                    .enumerate()
++                    .map(move |(tile_idx, (tile, tile_off))| {
++                        let pos = Point::from((view_x + col_x, 0.)) + tile_off;
++                        let pos = pos.to_physical_precise_round(scale).to_logical(scale);
++                        let layout = WindowLayout {
++                            // Our indices are 1-based, consistent with the actions.
++                            pos_in_scrolling_layout: Some((col_idx + 1, tile_idx + 1)),
++                            tile_pos_in_workspace_view: Some(pos.into()),
++                            ..tile.ipc_layout_template()
++                        };
++                        (tile, layout)
++                    })
+             })
+     }
+ 
+diff --git a/src/lib.rs b/src/lib.rs
+index d516838..33167ce 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -3,6 +3,7 @@ extern crate tracing;
+ 
+ #[cfg(feature = "dbus")]
+ pub mod a11y;
++pub mod agent_seat;
+ pub mod animation;
+ pub mod backend;
+ pub mod cli;
+diff --git a/src/niri.rs b/src/niri.rs
+index ec40e01..df66091 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -114,6 +114,7 @@ use wayland_server::protocol::wl_output::WlOutput;
+ 
+ #[cfg(feature = "dbus")]
+ use crate::a11y::A11y;
++use crate::agent_seat::AgentSeat;
+ use crate::animation::Clock;
+ use crate::backend::tty::SurfaceDmabufFeedback;
+ use crate::backend::{Backend, Headless, RenderResult, Tty, Winit};
+@@ -322,6 +323,8 @@ pub struct Niri {
+     pub single_pixel_buffer_state: SinglePixelBufferState,
+ 
+     pub seat: Seat<State>,
++    /// The agent's seat: a pointer and a keyboard beside yours (see agent_seat.rs).
++    pub agent_seat: Option<AgentSeat>,
+     /// Scancodes of the keys to suppress.
+     pub suppressed_keys: HashSet<Keycode>,
+     /// Button codes of the mouse buttons to suppress.
+@@ -1111,6 +1114,9 @@ impl State {
+     }
+ 
+     pub fn update_keyboard_focus(&mut self) {
++        // The agent seat keeps a focus of its own; it only loses it to a lock or a dead surface.
++        self.agent_seat_refresh();
++
+         // Clean up on-demand layer surface focus if necessary.
+         if let Some(surface) = &self.niri.layer_shell_on_demand_focus {
+             // Still alive and has on-demand interactivity.
+@@ -1483,6 +1489,9 @@ impl State {
+                 .cursor_manager
+                 .reload(&config.cursor.xcursor_theme, config.cursor.xcursor_size);
+             self.niri.cursor_texture_cache.clear();
++            if let Some(agent) = &self.niri.agent_seat {
++                agent.clear_cursor_cache();
++            }
+         }
+ 
+         // We need &mut self to reload the xkb config, so just store it here.
+@@ -2397,6 +2406,15 @@ impl Niri {
+         }
+         seat.add_pointer();
+ 
++        // Made after yours, so that a client which binds only the first wl_seat binds yours.
++        let agent_seat = AgentSeat::new(
++            &mut seat_state,
++            &display_handle,
++            config_.input.keyboard.xkb.to_xkb_config(),
++            config_.input.keyboard.repeat_delay.into(),
++            config_.input.keyboard.repeat_rate.into(),
++        );
++
+         let cursor_shape_manager_state = CursorShapeManagerState::new::<State>(&display_handle);
+         let cursor_manager =
+             CursorManager::new(&config_.cursor.xcursor_theme, config_.cursor.xcursor_size);
+@@ -2563,6 +2581,7 @@ impl Niri {
+             single_pixel_buffer_state,
+ 
+             seat,
++            agent_seat,
+             keyboard_focus: KeyboardFocus::Layout { surface: None },
+             layer_shell_on_demand_focus: None,
+             idle_inhibiting_surfaces: HashSet::new(),
+@@ -3683,6 +3702,42 @@ impl Niri {
+         }
+     }
+ 
++    /// The agent's cursor (see agent_seat.rs): on screen only, not in casts or screenshots.
++    pub fn render_agent_pointer<R: NiriRenderer>(
++        &self,
++        renderer: &mut R,
++        output: &Output,
++        push: &mut dyn FnMut(PointerRenderElements<R>),
++    ) {
++        let Some(agent) = &self.agent_seat else {
++            return;
++        };
++        let output_pos = self.global_space.output_geometry(output).unwrap().loc;
++        let cursor_scale = output.current_scale().integer_scale();
++        let output_scale = Scale::from(output.current_scale().fractional_scale());
++
++        let millis = self.start_time.elapsed().as_millis() as u32;
++        let Some((texture, hotspot)) =
++            agent.render_cursor(&self.cursor_manager, cursor_scale, millis)
++        else {
++            return;
++        };
++        let pos =
++            agent.location() - output_pos.to_f64() - hotspot.to_logical(cursor_scale).to_f64();
++        match MemoryRenderBufferRenderElement::from_buffer(
++            renderer,
++            pos.to_physical_precise_round(output_scale),
++            &texture,
++            None,
++            None,
++            None,
++            Kind::Cursor,
++        ) {
++            Ok(element) => push(element.into()),
++            Err(err) => warn!("error importing the agent's cursor texture: {err:?}"),
++        }
++    }
++
+     pub fn render_pointer<R: NiriRenderer>(
+         &self,
+         renderer: &mut R,
+@@ -4212,6 +4267,10 @@ impl Niri {
+         if include_pointer && self.pointer_visibility.is_visible() {
+             self.render_pointer(ctx.renderer, output, &mut |elem| push(elem.into()));
+         }
++        // The agent's cursor, under yours, and there when yours is hidden too.
++        if include_pointer {
++            self.render_agent_pointer(ctx.renderer, output, &mut |elem| push(elem.into()));
++        }
+ 
+         // Next, the screen transition texture.
+         {

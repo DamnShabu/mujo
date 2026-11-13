@@ -1,7 +1,0 @@
-SelectionArea SelectionArea.qml
-FloatingToolbar FloatingToolbar.qml
-OcrCard OcrCard.qml
-AnnotationCanvas AnnotationCanvas.qml
-Loupe Loupe.qml
-TranslationOverlay TranslationOverlay.qml
-ScreenshotOverlay ScreenshotOverlay.qml

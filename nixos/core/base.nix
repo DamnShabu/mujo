@@ -6,14 +6,22 @@
           name = lib.mkOption {
             type = lib.types.str;
             description = ''
-              The account every other module builds paths and ownership from.
+              The login name of the account (uid 1000). Interchangeable: it is
+              only a label, so never build paths from it -- use `home`.
 
               Deliberately has no default. `nixos/core/user.nix` is the single
-              place that resolves it -- from the gitignored `secrets/username`,
-              falling back to a literal -- and a default here would be a second
-              copy of that literal, which is exactly the hardcoded username the
-              repo rule forbids. If this ever fails to evaluate, the fix is to
-              import `self.nixosModules.user`, not to reintroduce a default.
+              place that resolves it, from the tracked `nixos/core/username`.
+              If this ever fails to evaluate, the fix is to import
+              `self.nixosModules.user`, not to reintroduce a default.
+            '';
+          };
+
+          home = lib.mkOption {
+            type = lib.types.str;
+            default = "/home/user";
+            description = ''
+              The account's home, fixed so that renaming `name` keeps the same
+              files: impermanence persists it as /persist/{userdata,usercache}<home>.
             '';
           };
         };
@@ -41,12 +49,6 @@
             description = "Default Git author email";
           };
         };
-
-        overrides.report = lib.mkOption {
-          type = lib.types.attrsOf lib.types.str;
-          default = {};
-          description = "Local override drop-ins that failed to load, name -> reason.";
-        };
       };
 
       persistence = {
@@ -59,7 +61,7 @@
             /persist/usercache. No default for the same reason as
             `preferences.user.name`: `nixos/core/impermanence.nix` sets it from
             that option, and a literal here would silently keep pointing at the
-            old account when someone changes `secrets/username`.
+            old account when someone changes `nixos/core/username`.
           '';
         };
 

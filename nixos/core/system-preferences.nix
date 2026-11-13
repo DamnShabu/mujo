@@ -1,25 +1,15 @@
-{lib, ...}: let
-  file = ./system-preferences.json;
-  prefs =
-    if builtins.pathExists file
-    then builtins.fromJSON (builtins.readFile file)
-    else {};
-in {
+{lib, ...}: {
   flake.nixosModules.system-preferences = {config, ...}: {
-    networking.hostName = lib.mkDefault (prefs.hostname or "main");
-    time.timeZone = lib.mkDefault (prefs.timezone or config.preferences.locale.timeZone);
-    i18n.defaultLocale = lib.mkDefault (prefs.locale or config.preferences.locale.default);
+    networking.hostName = lib.mkDefault "main";
+    time.timeZone = lib.mkDefault config.preferences.locale.timeZone;
+    i18n.defaultLocale = lib.mkDefault config.preferences.locale.default;
 
     networking.firewall = {
-      enable = lib.mkDefault (prefs.firewall.enable or true);
-      # No mkDefault: lists merge, and modules such as podman's define this at
-      # normal priority, which silently discarded a mkDefault'd list -- ports
-      # added in Settings were never opened.
-      allowedTCPPorts = prefs.firewall.allowedTCPPorts or [];
+      enable = lib.mkDefault true;
     };
 
     services.openssh = {
-      enable = lib.mkDefault (prefs.ssh.enable or false);
+      enable = lib.mkDefault false;
       settings = {
         PermitRootLogin = lib.mkDefault "no";
         PasswordAuthentication = lib.mkDefault false;
@@ -32,23 +22,19 @@ in {
     # Off by default: it hashes and hardlinks every path on the critical path
     # of every build, and nix.optimise.automatic (nixos/core/nix.nix) gets the
     # same disk saving on a schedule.
-    nix.settings.auto-optimise-store = lib.mkDefault (prefs.autoOptimiseStore or false);
+    nix.settings.auto-optimise-store = lib.mkDefault false;
 
     zramSwap = {
-      enable = lib.mkDefault (prefs.zramSwap.enable or true);
-      memoryPercent = lib.mkDefault (prefs.zramSwap.memoryPercent or 50);
+      enable = lib.mkDefault true;
+      memoryPercent = lib.mkDefault 50;
     };
 
     security.mujo = {
-      boot.secureBoot = lib.mkDefault (prefs.security.secureBoot or false);
+      boot.secureBoot = lib.mkDefault false;
       storage = {
-        encryptedSwap = lib.mkDefault (prefs.storage.encryptedSwap or true);
-        coredumpDisabled = lib.mkDefault (prefs.security.coredumpDisabled or true);
+        encryptedSwap = lib.mkDefault true;
+        coredumpDisabled = lib.mkDefault true;
       };
-    };
-
-    apps.trust = {
-      launcherIntegration = lib.mkDefault (prefs.trust.launcherIntegration or false);
     };
   };
 }

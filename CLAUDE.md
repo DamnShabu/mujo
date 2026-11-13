@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Read **`AGENTS.md`** at the repo root — the source of truth for commands, constraints, layout, module discovery, secrets, and quickshell. Shell work: `quickshell/bar/AGENTS.md`.
+Read **`AGENTS.md`** at the repo root — the source of truth for commands, constraints, layout and module discovery.
 
 No Claude-specific rules apply here.
 

@@ -1,8 +1,4 @@
-{
-  lib,
-  self,
-  ...
-}: {
+{lib, ...}: {
   flake.wrappers.niri = {
     wlib,
     pkgs,
@@ -17,10 +13,9 @@
     };
 
     config = let
-      # GUI-managed display + input settings — the single source of truth for
-      # these, edited by the Settings app (Display/Devices panels via
-      # `mujo niri`) and folded in below. Seeded to the current values so a
-      # rebuild is a no-op until something is changed. See niri-settings.json.
+      # Display + input settings — the single source of truth for these, folded
+      # in below. Seeded to the current values, so a rebuild is a no-op until
+      # something is changed. See niri-settings.json.
       ns =
         if builtins.pathExists ./niri-settings.json
         then builtins.fromJSON (builtins.readFile ./niri-settings.json)
@@ -35,18 +30,17 @@
           (old.patches or [])
           ++ [
             # ./niri-fullscreen-capture-cursor.patch
+            # A second seat, `agent`, for Marea's hands: her own pointer (a
+            # mint cursor) and keyboard, driven only by virtual devices made
+            # for it, so yours stay yours. `niri msg agent-seat` tells which
+            # windows hear it, and tiled windows now report where they are on
+            # screen. NIRI_AGENT_SEAT=0 leaves it out. See src/agent_seat.rs
+            # in the patch for what it does and does not do.
+            ./niri-agent-seat.patch
           ];
       });
 
-      drv.preInstall = ''
-        export HOME=$TMPDIR
-        mkdir -p $HOME/.local/share/ambxst
-        touch $HOME/.local/share/ambxst/niri.kdl
-      '';
-
       settings = {
-        include = "~/.local/share/ambxst/niri.kdl";
-
         prefer-no-csd = _: {};
 
         hotkey-overlay = {
@@ -96,14 +90,10 @@
           # Tap-Super -> KEY_F13 via keyd (nixos/desktop/keyd.nix). xkb maps that
           # keycode to the XF86Tools keysym, not to F13, and niri matches binds
           # by keysym -- a bind named "F13" here never fires. This is the
-          # launcher trigger that actually fires; Mod+Space below is shadowed by
-          # the ambxst include (on a duplicate key, the included file wins).
-          "XF86Tools".spawn = ["ambxst" "run" "launcher"];
-          "Mod+Space".spawn = ["ambxst" "run" "launcher"];
-          # Ambxst settings UI
-          "Mod+Comma"."spawn-sh" = "ambxst run config";
-          # Ambxst lock screen
-          "Mod+Ctrl+L"."spawn-sh" = "ambxst lock";
+          # launcher trigger that actually fires.
+          "XF86Tools".spawn = ["dms" "ipc" "call" "spotlight" "toggle"];
+          "Mod+Space".spawn = ["dms" "ipc" "call" "spotlight" "toggle"];
+          "Mod+Ctrl+L".spawn = ["swaylock" "-f" "-c" "000000"];
 
           "Mod+F".maximize-column = _: {};
           "Mod+G".fullscreen-window = _: {};
@@ -114,14 +104,11 @@
           "Mod+Shift+W".spawn = "skwd-wall-v2";
           "Mod+E".spawn = "nautilus";
           # Flatpak exports binaries under the full app ID, not a short name
-          # (e.g. /var/lib/flatpak/exports/bin/app.zen_browser.zen), so these
+          # (e.g. /var/lib/flatpak/exports/bin/dev.zed.Zed), so these
           # go through `flatpak run` rather than a bare spawn.
-          "Mod+D".spawn = ["kitty" "--app-id" "herdr" "-e" "herdr"];
-          "Mod+A".spawn-sh = "mujo ai term";
+          "Mod+A".spawn = ["kitty" "-e" "claude"];
           "Mod+B".spawn = "helium";
-          "Mod+M".spawn = ["flatpak" "run" "org.jeffvli.feishin"];
-          "Mod+T".spawn = ["flatpak" "run" "com.visualstudio.code"];
-          "Mod+P".spawn = ["flatpak" "run" "com.super_productivity.SuperProductivity"];
+          "Mod+T".spawn = ["flatpak" "run" "dev.zed.Zed"];
 
           # cross-boundary navigation (wraps across monitors/workspaces)
           "Mod+H"."focus-column-or-monitor-left" = _: {};
@@ -207,24 +194,20 @@
           "XF86MonBrightnessUp".spawn-sh = "${pkgs.brightnessctl}/bin/brightnessctl s 5%+";
           "XF86MonBrightnessDown".spawn-sh = "${pkgs.brightnessctl}/bin/brightnessctl s 5%-";
 
-          # screenshots: region/OCR/translation via Mujō Screenshot
-          "Mod+Shift+S".spawn-sh = "mujo screenshot";
+          # screenshots: opens the DMS quickCapture plugin's capture menu
+          "Mod+Shift+S".spawn = ["dms" "ipc" "call" "quickCapture" "toggle"];
           "Mod+Ctrl+S".screenshot-window = _: {};
           "Mod+Ctrl+Shift+S".screenshot-screen = _: {};
 
           # display / session
           "Mod+Shift+P"."power-off-monitors" = _: {};
-          # Quiet mode: also RGB and fans off; any input wakes (nixos/services/quiet.nix).
-          "Mod+Ctrl+P".spawn-sh = "mujo-quiet on";
           "Mod+Shift+R".spawn-sh = "${lib.getExe pkgs.niri} msg action reload-config";
           "Mod+Shift+Slash"."show-hotkey-overlay" = _: {};
         };
 
         layout = {
           # gaps + struts is how far a window sits from the edge of the usable
-          # area. quickshell insets the desktop surface by the same total
-          # (Theme.desktopInset, default 20) so icons and widgets stay inside the
-          # rectangle an open window covers — change these and change that too.
+          # area.
           gaps = 10;
           background-color = "transparent";
 
@@ -253,19 +236,20 @@
           };
         };
 
-        blur = {
-          passes = 3;
-          offset = 3.0;
-          noise = 0.02;
-          saturation = 1.5;
-        };
+        # skwd-backdrop is a second, blurred copy of the wallpaper
+        # (nixos/desktop/skwd-wall.nix) shown behind the workspaces in the
+        # overview. Only background-layer surfaces can go in the backdrop.
+        layer-rules = [
+          {
+            matches = [{namespace = "^skwd-backdrop$";}];
+            place-within-backdrop = true;
+          }
+        ];
 
         window-rules = [
           {
             geometry-corner-radius = 4;
             clip-to-geometry = true;
-            opacity = 0.9;
-            background-effect = {blur = true;};
           }
           {
             # mujō Settings — maximized like a regular window, just rounded.
@@ -279,15 +263,7 @@
             open-maximized = true;
           }
           {
-            matches = [{app-id = "(?i)herdr";}];
-            open-maximized = true;
-          }
-          {
             matches = [{app-id = "(?i)helium";}];
-            open-maximized = true;
-          }
-          {
-            matches = [{app-id = "zen";}];
             open-maximized = true;
           }
           {
@@ -322,35 +298,6 @@
           {
             matches = [{app-id = "^skwd-wall-v2$";}];
             open-floating = true;
-          }
-          {
-            # Games: opaque and without the background effect. The first rule
-            # gives every window 90% opacity over a blur of the wallpaper.
-            # niri already drops the opacity for a window in true fullscreen,
-            # but not for windowed or borderless-maximized games, which then
-            # show the desktop through every frame; and it still renders the
-            # background-effect element under every one of them, fullscreen
-            # included (render_background_effect runs whatever the window's
-            # state). `blur false` here switches that element off entirely.
-            # Steam gives its games the window class steam_app_<id> (every
-            # Proton game, and native ones built on SDL); anything run through
-            # gamescope matches the second entry. Mod+O still toggles opacity
-            # per window. Later rules win, so this stays last.
-            matches = [
-              {app-id = "^steam_app_";}
-              {app-id = "^gamescope$";}
-            ];
-            opacity = 1.0;
-            background-effect = {blur = false;};
-          }
-        ];
-
-        layer-rules = [
-          {
-            matches = [
-              {namespace = "^ambxst:wallpaper$";}
-            ];
-            place-within-backdrop = true;
           }
         ];
 
@@ -399,13 +346,23 @@
             // (lib.optionalAttrs (! (o.enabled or true)) {off = _: {};})
         ) (ns.outputs or {});
 
-        xwayland-satellite.path =
-          lib.getExe pkgs.xwayland-satellite;
+        # Satellite only mirrors the first wl_seat. Given the agent seat too,
+        # Xwayland would put the X cursor and the clipboard on it, so X11 apps
+        # had no cursor under your pointer and no clipboard.
+        xwayland-satellite.path = lib.getExe (pkgs.xwayland-satellite.overrideAttrs (old: {
+          patches = (old.patches or []) ++ [./xwayland-satellite-first-seat.patch];
+        }));
 
         spawn-sh-at-startup = [
-          "sleep 1 && ${pkgs.mpv}/bin/mpv --no-video --no-terminal --volume=50 --ao=pipewire ${self}/sounds/startup-sound1.mp3"
+          "sleep 1 && ${pkgs.mpv}/bin/mpv --no-video --no-terminal --volume=50 --ao=pipewire ${../../sounds/startup-sound1.mp3}"
         ];
       };
+
+      # Transparency is DMS's (Settings > Window Rules), which writes these
+      # rules here. Included after window-rules above, so DMS's rules win.
+      extraSettings = [
+        {include = [{optional = true;} "~/.config/niri/dms/windowrules.kdl"];}
+      ];
     };
   };
 }

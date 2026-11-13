@@ -32,7 +32,6 @@ This document establishes the physical attack protections, UEFI Secure Boot, TPM
                ┌───────────────▼───────────────┐
                │       NIXOS ROOT (TMPFS)      │
                │   Persistent Mounts (/persist)│
-               │   LUKS2 Vault Locked          │
                └───────────────────────────────┘
 ```
 
@@ -83,7 +82,7 @@ produces an unbootable machine.
    replaces GRUB, and lanzaboote signs each generation during activation.
 
    ```bash
-   pkexec nixos-rebuild switch --flake /home/yurii/nixconf#main
+   pkexec nixos-rebuild switch --flake /home/user/nixconf#main
    ```
 
    If `/var/lib/sbctl` is empty the bootloader install step fails and leaves the
@@ -136,8 +135,7 @@ An adversary physically removes the Mujo NVMe/SSD drive and connects it to an ex
 |---|---|---|
 | **ESP Partition (`/boot`)** | Public signed kernel, initrd, EFI binaries | **Protected**: No confidential information stored. |
 | **Btrfs `/nix` Subvolume** | Public Nix store packages and derivations | **Protected**: Public binaries only. |
-| **Btrfs `/persist` Subvolume** | Declarative system configs, non-sensitive state | **Conditionally protected**: holds no secrets *provided* the inventory is clean. `mujo-inventory` and `tests/storage/test-vault-isolation.sh` enforce this; both currently report the user's `~/.ssh` private key as an outstanding migration. |
-| **`/persist/secure/mujo-vault.luks`** | High-entropy ciphertext blob only | **Protected (LUKS2 + Argon2id)**: Requires user password to derive master encryption key. |
+| **Btrfs `/persist` Subvolume** | Declarative system configs, non-sensitive state | **Unprotected**: plain btrfs, readable from the removed SSD. Holds no secrets only if `mujo-inventory` is clean; it currently reports the user's `~/.ssh` private key. |
 | **Swap Partition** | Ephemeral random-keyed ciphertext | **Protected**: re-keyed at every boot (`randomEncryption` in `nixos/hosts/main/disko.nix`), so pages are unrecoverable after power-off. Hibernation is unavailable as a direct consequence — there is no stable key to resume under. |
 | **Root Filesystem (`/`)** | Non-existent (tmpfs in RAM) | **Protected**: Destroyed on power loss. |
 
@@ -151,4 +149,4 @@ An attacker extracts the SSD, replaces or modifies the EFI bootloader or creates
 ### Defense Outcome
 1. **Secure Boot Enforces Signatures**: Firmware rejects the modified EFI executable.
 2. **TPM 2.0 PCR Validation**: Alterations to the partition table or bootloader fail PCR measurements, refusing automatic key release or flagging boot tampering.
-3. **No Vault Access**: Even if an unauthorized OS boots successfully, the LUKS2 container vault cannot be decrypted without the user's master passphrase.
+3. **No data-at-rest protection**: if an unauthorized OS boots, `/persist` is readable; only the login keyring stays encrypted.

@@ -23,16 +23,11 @@ run_test() {
 
 run_test "$SCRIPT_DIR/security/test-kernel-hardening.sh"
 run_test "$SCRIPT_DIR/security/test-vulnerability-scan.sh"
-run_test "$SCRIPT_DIR/storage/test-vault-isolation.sh"
 run_test "$SCRIPT_DIR/storage/test-swap-leakage.sh"
 run_test "$SCRIPT_DIR/network/test-firewall-rules.sh"
-run_test "$SCRIPT_DIR/sandbox/test-sandbox-isolation.sh"
-run_test "$SCRIPT_DIR/microvm/test-quarantine-boundary.sh"
-run_test "$SCRIPT_DIR/trust/test-trust-engine.sh"
 run_test "$SCRIPT_DIR/physical/test-physical-extraction.sh"
 run_test "$SCRIPT_DIR/recovery/test-recovery-bypass.sh"
 run_test "$SCRIPT_DIR/redteam/test-boundary-violations.sh"
-run_test "$SCRIPT_DIR/performance/test-performance-budget.sh"
 run_test "$SCRIPT_DIR/hardware/test-gpu.sh"
 
 echo ""

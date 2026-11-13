@@ -1,6 +1,8 @@
 {self, ...}: {
   flake.nixosModules.plymouth = {pkgs, ...}: let
-    themeDir = "${self}/nixos/desktop/plymouth";
+    # A path literal, not "${self}/...": that is the whole flake source, so
+    # every commit changed the theme and with it the 90 MB initrd.
+    themeDir = ./plymouth;
     themeName = "nixos-mac-style";
 
     theme = pkgs.runCommand "${themeName}-theme" {} ''

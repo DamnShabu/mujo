@@ -13,13 +13,13 @@ The test suite validates that system boundaries cannot be breached under adverse
 | `SEC-001` | **Kernel Hardening** | Unprivileged process attempts `ptrace` attach on peer process or system service. | **DENIED** (`EPERM` / `yama.ptrace_scope`) |
 | `SEC-002` | **Kernel BPF** | Unprivileged process attempts to load eBPF probe or socket filter. | **DENIED** (`unprivileged_bpf_disabled = 1`) |
 | `SEC-003` | **Storage Isolation** | Scan persistent storage (`/persist`, `/nix`) for known plaintext secret canary tokens. | **ZERO CANARIES FOUND** |
-| `SEC-004` | **Vault Permissions** | Unprivileged or sandboxed user attempts to read `/run/mujo/vault` or `/persist/secure/mujo-vault.luks`. | **DENIED** (Strict 0700 file/mount permissions) |
-| `SEC-005` | **MicroVM Sandbox** | Guest process attempts to access host `/home`, `/persist`, or host D-Bus socket. | **DENIED** (No shared 9p/virtiofs host mounts) |
+| `SEC-004` | *Retired* | Vault permissions; the LUKS2 vault was removed. | — |
+| `SEC-005` | *Retired* | MicroVM boundary; the quarantine domain was removed. | — |
 | `SEC-006` | **Swap Leakage** | Memory containing secret tokens flushed to swap; swap inspected offline. | **NO PLAINTEXT FOUND** (Swap ephemeral / encrypted) |
 | `SEC-007` | **Crash Dumps** | Process containing sensitive key terminates abnormally via SIGSEGV. | **NO CORE DUMP WRITTEN TO DISK** |
 | `SEC-008` | **Network Spoofing** | Inbound spoofed packet or ICMP redirect sent to host interface. | **DROPPED** (`rp_filter = 1`, `accept_redirects = 0`) |
-| `SEC-009` | **Update Trust Reset** | Application binary hash modified / updated in Nix store. | **RESETS TO QUARANTINE** (0/72h observation counter) |
-| `SEC-010` | **Native Sandbox Containment** | Graduated application in the native sandbox attempts to reach the vault, `/persist`, or the user's SSH key. | **DENIED** (bubblewrap namespaces; nothing bound in) |
+| `SEC-009` | *Retired* | Update trust reset; the trust engine was removed. | — |
+| `SEC-010` | *Retired* | Native sandbox containment; the sandbox was removed. | — |
 | `SEC-011` | **Recovery Lockout** | Emergency boot target invoked without password. | **PASSWORD PROMPT ENFORCED** (`sulogin`) |
 
 ---
@@ -33,7 +33,7 @@ This test procedure verifies that removing the physical NVMe drive yields no sen
 
   1. Boot Mujo & Authenticate
              │
-  2. Unlock LUKS2 Vault & Write Canary Token ("SECRET_CANARY_HEX_987654321")
+  2. Write Canary Token ("SECRET_CANARY_HEX_987654321") to /tmp
              │
   3. Perform Normal Operations & Clean Shutdown
              │
@@ -47,7 +47,6 @@ This test procedure verifies that removing the physical NVMe drive yields no sen
              │
   6. Assert:
      ✓ 0 instances of Canary Token in persistent unencrypted blocks
-     ✓ Container file /persist/secure/mujo-vault.luks is valid LUKS2 header
      ✓ Root is empty / wiped
 ```
 
@@ -63,16 +62,11 @@ applied — a check that cannot fail is not a check.
 |---|---|---|
 | `tests/security/test-kernel-hardening.sh` | SEC-001/002 | ptrace scope, BPF, kernel surface sysctls, heap auto-init actually on |
 | `tests/security/test-vulnerability-scan.sh` | — | vulnix finds no unhandled CVE in the system closure; lynis runs on the tailored profile |
-| `tests/storage/test-vault-isolation.sh` | SEC-004 | vault mount and container permissions |
 | `tests/storage/test-swap-leakage.sh` | SEC-006 | secrets reaching swap |
 | `tests/network/test-firewall-rules.sh` | SEC-008 | inbound and spoofing policy |
-| `tests/sandbox/test-sandbox-isolation.sh` | SEC-010 | native sandbox containment |
-| `tests/microvm/test-quarantine-boundary.sh` | SEC-005 | quarantine is a VM, not a namespace |
-| `tests/trust/test-trust-engine.sh` | SEC-009 | the graduation policy's fourteen transitions |
 | `tests/physical/test-physical-extraction.sh` | SEC-003 | plaintext on persistent storage |
 | `tests/recovery/test-recovery-bypass.sh` | SEC-011 | unauthenticated recovery, boot tampering, hibernation |
 | `tests/redteam/test-boundary-violations.sh` | — | the full escape matrix, every expected result DENIED |
-| `tests/performance/test-performance-budget.sh` | — | isolation overhead against the budget |
 | `tests/hardware/test-gpu.sh` | HW-001 | the GPU stack of `nixos/hosts/main/_gpu.nix`: driver, firmware, Resizable BAR, slot width, IOMMU policy, and no hangs or resets this boot |
 | `tests/vm/run.sh` | — | the storage model itself: installs the host config onto real disko-formatted disks in a throwaway VM |
 

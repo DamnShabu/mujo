@@ -36,7 +36,7 @@ in {
 
   # Merged into the VM variant only, never into the base configuration.
   disko.tests.extraConfig = {
-    # Flip to true for a QEMU window with the real Niri/Quickshell session
+    # Flip to true for a QEMU window with the real Niri/DMS session
     # instead of a serial console in this terminal.
     virtualisation.graphics = false;
 
@@ -63,7 +63,7 @@ in {
     systemd.services.mujo-acceptance = {
       description = "Mujo security acceptance suite";
       wantedBy = ["multi-user.target"];
-      after = ["multi-user.target" "mujo-trustd.socket"];
+      after = ["multi-user.target"];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;

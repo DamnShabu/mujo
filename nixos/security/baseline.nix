@@ -56,12 +56,6 @@
         default = true;
         description = "Enable minimal entropy privacy enhancements";
       };
-
-      vault.enable = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = "Enable LUKS2 container vault subsystem";
-      };
     };
 
     config = lib.mkIf cfg.enable {
