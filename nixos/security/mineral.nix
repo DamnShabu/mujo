@@ -34,6 +34,10 @@
         # mkForce'd it to 0 over that, silently, and the kernel test failed on it.
         settings.kernel.sysrq = "none";
         settings.network.random-mac = false; # per-boot random MACs break DHCP reservations; see privacy.nix
+        # Keep efi_pstore: an oops that hangs the machine is otherwise lost
+        # before journald flushes it (archived by systemd-pstore, see
+        # hosts/main/_hardware-and-services.nix).
+        settings.debug.efipstore = true;
       };
     };
   };

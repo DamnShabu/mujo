@@ -82,6 +82,8 @@
       mode = "0700";
     }
     "/var/lib/coolercontrol"
+    # Kernel crash reports, archived by systemd-pstore (security/mineral.nix keeps efi_pstore on).
+    "/var/lib/systemd/pstore"
   ];
 
   environment.localBinInPath = true;
