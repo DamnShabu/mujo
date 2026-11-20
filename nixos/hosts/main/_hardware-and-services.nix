@@ -6,6 +6,11 @@
   ...
 }: {
   hardware.cpu.intel.updateMicrocode = true;
+  # The 14900K's two 6.0 GHz cores (cpu8-9, cpu10-11 with their hyperthreads)
+  # have degraded: cpu8 miscomputes under stress-ng --verify within seconds
+  # (SIGFPE, corrupt zlib data) while cpu2 passes 9 minutes. Cap them at the
+  # 5.7 GHz the other P-cores run at. Drop this once the CPU is replaced.
+  systemd.tmpfiles.rules = map (c: "w /sys/devices/system/cpu/cpu${toString c}/cpufreq/scaling_max_freq - - - - 5700000") [8 9 10 11];
 
   services = {
     flatpak.enable = true;
