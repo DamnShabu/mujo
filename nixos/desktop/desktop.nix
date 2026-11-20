@@ -37,6 +37,16 @@
     };
     services.displayManager.defaultSession = "niri";
 
+    # A running niri keeps the config path it was started with (NIRI_CONFIG,
+    # a store path), so a switch never reaches it. niri.service's ExecReload
+    # loads the new generation's config, but NixOS's switch doesn't reload
+    # user units: do it here. Never restart: that ends the session.
+    system.userActivationScripts.niriReload = ''
+      if ${pkgs.systemd}/bin/systemctl --user is-active -q niri.service; then
+        ${pkgs.systemd}/bin/systemctl --user reload niri.service || true
+      fi
+    '';
+
     systemd.services.display-manager.environment.QML_IMPORT_PATH = "${pkgs.qt6.qt5compat}/lib/qt-6/qml";
 
     services.displayManager.enable = true;
@@ -45,8 +55,8 @@
     environment.sessionVariables = {
       NIXOS_OZONE_WL = "1";
       QT_QPA_PLATFORM = "wayland;xcb";
-      DEFAULT_BROWSER = "helium";
-      BROWSER = "helium";
+      DEFAULT_BROWSER = "xdg-open";
+      BROWSER = "xdg-open";
 
       XDG_CURRENT_DESKTOP = "niri:GNOME";
     };

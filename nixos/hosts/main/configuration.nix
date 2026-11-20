@@ -33,6 +33,8 @@
       self.nixosModules.claude-code
       self.nixosModules.helium
       self.nixosModules.discord
+      self.nixosModules.kdeconnect
+      self.nixosModules.picked
       self.nixosModules.steam
       self.nixosModules.gaming
       self.nixosModules.user-config
@@ -40,8 +42,8 @@
       self.nixosModules.mullvad
 
       self.nixosModules.notifications
-      self.nixosModules.dms
-      self.nixosModules.skwd-wall
+      self.nixosModules.yami
+      self.nixosModules.welcome
       self.nixosModules.keyd
 
       # Mujo 2.0 Security Architecture Subsystems

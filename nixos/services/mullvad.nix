@@ -133,31 +133,8 @@
     # dir below is only persisted across reboots when it is active.
     # Daemon/CLI come from the default package (pkgs.mullvad) and the GUI from
     # gui.enable (pkgs.mullvad-vpn); nixpkgs keeps both on the same release.
-    # We also install an autostart desktop entry so the GUI launches on login,
-    # to the tray: it shows its window at start only while startMinimized is
-    # false, so the entry forces it true in the GUI's (persisted) settings
-    # file first. The GUI merges a partial file over its defaults, so `{}` is
-    # a valid seed on a fresh install.
-    environment.systemPackages = let
-      startMinimized = pkgs.writeShellScript "mullvad-vpn-minimized" ''
-        f="$HOME/.config/Mullvad VPN/gui_settings.json"
-        mkdir -p "''${f%/*}"
-        [ -s "$f" ] || echo '{}' >"$f"
-        ${pkgs.jq}/bin/jq -c '.startMinimized = true' "$f" >"$f.tmp" && mv -f "$f.tmp" "$f" || rm -f "$f.tmp"
-        exec ${pkgs.mullvad-vpn}/bin/mullvad-vpn "$@"
-      '';
-    in [
-      (pkgs.writeTextDir "etc/xdg/autostart/mullvad-vpn.desktop" ''
-        [Desktop Entry]
-        Type=Application
-        Name=Mullvad VPN
-        Exec=${startMinimized}
-        Icon=mullvad-vpn
-        Terminal=false
-        X-KDE-autostart-phase=2
-      '')
-    ];
-
+    # No autostart: the GUI is a ~340 MB Electron app and the daemon already
+    # auto-connects (auto_connect above). Launch it from the menu when needed.
     services.mullvad-vpn = {
       enable = true;
       gui.enable = true;

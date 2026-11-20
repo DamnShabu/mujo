@@ -17,7 +17,7 @@
     hardware.steam-hardware.enable = true;
 
     # Flatpak isolates Steam into ~/.var/app/com.valvesoftware.Steam/.steam.
-    # Host tools using the Steamworks SDK (such as skwd-deck-steamworks / skwd-steam)
+    # Host tools using the Steamworks SDK
     # locate the running client via ~/.steam/sdk64/steamclient.so and ~/.steam/steam.pipe.
     system.activationScripts.steamFlatpakCompat = lib.stringAfter ["users"] ''
       USER_HOME="${config.preferences.user.home}"

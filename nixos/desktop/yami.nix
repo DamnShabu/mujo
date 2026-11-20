@@ -1,0 +1,77 @@
+{inputs, ...}: {
+  # yami (github:Trendorin/yami), a pixel-art shell for niri, in place of DMS
+  # for now. Its NixOS module is the system half; the home half (its Home
+  # Manager module) is the include of ~/.config/yami/niri/yami.kdl in
+  # modules/wrappers/niri.nix: the shell writes that file itself on every
+  # start, and it is what starts the shell from then on.
+  flake.nixosModules.yami = {
+    config,
+    pkgs,
+    lib,
+    ...
+  }: let
+    shell = "${config.programs.yami.package}/bin/yami-shell";
+  in {
+    imports = [inputs.yami.nixosModules.default];
+
+    programs.yami = {
+      enable = true;
+      # SDDM (thyx) with autologin stays the display manager.
+      loginScreen.enable = false;
+      # Its kitty would collide with our wrapped one (selfpkgs.terminal).
+      apps = false;
+    };
+    # What `apps` brings that yami-files uses: video thumbnails, bsdtar.
+    environment.systemPackages = [pkgs.ffmpegthumbnailer pkgs.libarchive];
+
+    # The shell as a user service, as DMS was: upholds= starts it at login
+    # and again on every switch if it is not running (a crash, `yami msg
+    # quit`). yami.kdl's own spawn-at-startup loop can still start one at
+    # login; it is quit first, so this unit owns the one shell there is.
+    # `yami restart` execs in place, so it stays this unit's process.
+    systemd.user.services.yami-shell = {
+      description = "yami shell";
+      partOf = ["graphical-session.target"];
+      after = ["graphical-session.target"];
+      # NixOS gives every unit a PATH of coreutils & co., which hides the
+      # session's: no fc-match means no fonts (no text at all), and the apps
+      # it launches get that PATH too. Keep the session's (niri imports it).
+      environment.PATH = lib.mkForce null;
+      serviceConfig = {
+        ExecStartPre = pkgs.writeShellScript "yami-shell-take-over" ''
+          ${shell} msg quit >/dev/null 2>&1 || exit 0
+          for _ in $(seq 50); do ${shell} msg ping >/dev/null 2>&1 || exit 0; sleep 0.1; done
+        '';
+        ExecStart = "${shell} run";
+        Restart = "on-failure";
+        RestartSec = 1;
+        # Apps the shell launches are its children, in this unit's cgroup.
+        # The default (control-group) would kill them all on every restart,
+        # which userActivationScripts.yamiShell below does after a switch.
+        KillMode = "process";
+      };
+    };
+    systemd.user.targets.graphical-session.upholds = ["yami-shell.service"];
+    # A switch doesn't restart user units: when the shell running is not
+    # this generation's binary, restart it.
+    system.userActivationScripts.yamiShell = ''
+      pid=$(${pkgs.systemd}/bin/systemctl --user show -p MainPID --value yami-shell.service 2>/dev/null)
+      if [ -n "$pid" ] && [ "$pid" != 0 ] && [ "$(readlink /proc/$pid/exe)" != "${shell}" ]; then
+        ${pkgs.systemd}/bin/systemctl --user restart yami-shell.service || true
+      fi
+    '';
+
+    # The shell is the polkit agent; only one agent can register.
+    security.soteria.enable = lib.mkForce false;
+
+    persistence.data.directories = [
+      ".config/yami"
+      ".local/state/yami"
+      ".local/share/yami"
+      # yami-colors.conf, which kitty includes (modules/wrappers/kitty.nix):
+      # yami writes it only on a theme change, not at start.
+      ".config/kitty"
+    ];
+    persistence.cache.directories = [".cache/yami"];
+  };
+}

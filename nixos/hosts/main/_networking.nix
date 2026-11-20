@@ -12,10 +12,8 @@
     # The router advertises IPv6 but no traffic actually routes: every global
     # IPv6 address resolves fine and then times out on connect (~1s each).
     # glibc returns AAAA first, so clients that connect serially instead of
-    # doing Happy Eyeballs (ureq, used by skwd-wall) burn ~3s per connection
-    # before falling back to IPv4. That pushed skwd-wall-scan --remote-thumb
-    # past skwd-walld's 10s budget, so wallpaper browser thumbnails were
-    # killed mid-download and never rendered (13.0s -> 0.9s for 24 thumbs).
+    # doing Happy Eyeballs (e.g. Rust's ureq) burn ~3s per connection
+    # before falling back to IPv4.
     #
     # RFC 3484 precedence table, glibc defaults except ::ffff:0:0/96, which is
     # raised above ::/0 so IPv4 sorts first. Setting this option replaces the

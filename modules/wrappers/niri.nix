@@ -91,8 +91,8 @@
           # keycode to the XF86Tools keysym, not to F13, and niri matches binds
           # by keysym -- a bind named "F13" here never fires. This is the
           # launcher trigger that actually fires.
-          "XF86Tools".spawn = ["dms" "ipc" "call" "spotlight" "toggle"];
-          "Mod+Space".spawn = ["dms" "ipc" "call" "spotlight" "toggle"];
+          "XF86Tools".spawn = ["yami-shell" "msg" "launcher"];
+          "Mod+Space".spawn = ["yami-shell" "msg" "launcher"];
           "Mod+Ctrl+L".spawn = ["swaylock" "-f" "-c" "000000"];
 
           "Mod+F".maximize-column = _: {};
@@ -101,7 +101,7 @@
           "Mod+Shift+G".toggle-windowed-fullscreen = _: {};
           "Mod+C".center-column = _: {};
           "Mod+W".toggle-column-tabbed-display = _: {};
-          "Mod+Shift+W".spawn = "skwd-wall-v2";
+          "Mod+Shift+W".spawn = ["yami-shell" "msg" "walls"];
           "Mod+E".spawn = "nautilus";
           # Flatpak exports binaries under the full app ID, not a short name
           # (e.g. /var/lib/flatpak/exports/bin/dev.zed.Zed), so these
@@ -194,8 +194,8 @@
           "XF86MonBrightnessUp".spawn-sh = "${pkgs.brightnessctl}/bin/brightnessctl s 5%+";
           "XF86MonBrightnessDown".spawn-sh = "${pkgs.brightnessctl}/bin/brightnessctl s 5%-";
 
-          # screenshots: opens the DMS quickCapture plugin's capture menu
-          "Mod+Shift+S".spawn = ["dms" "ipc" "call" "quickCapture" "toggle"];
+          # screenshots: yami-shot's area selection
+          "Mod+Shift+S".spawn = ["yami-shell" "msg" "screenshot" "area"];
           "Mod+Ctrl+S".screenshot-window = _: {};
           "Mod+Ctrl+Shift+S".screenshot-screen = _: {};
 
@@ -235,16 +235,6 @@
             inactive-color = "#E6E1CF55";
           };
         };
-
-        # skwd-backdrop is a second, blurred copy of the wallpaper
-        # (nixos/desktop/skwd-wall.nix) shown behind the workspaces in the
-        # overview. Only background-layer surfaces can go in the backdrop.
-        layer-rules = [
-          {
-            matches = [{namespace = "^skwd-backdrop$";}];
-            place-within-backdrop = true;
-          }
-        ];
 
         window-rules = [
           {
@@ -295,17 +285,14 @@
             open-floating = true;
             open-focused = false;
           }
-          {
-            matches = [{app-id = "^skwd-wall-v2$";}];
-            open-floating = true;
-          }
         ];
 
         workspaces = let
           enabledOutputs = lib.filterAttrs (_name: o: o.enabled or true) (ns.outputs or {});
           outputNames = builtins.attrNames enabledOutputs;
           mkWorkspace = output: idx: {
-            name = "${output}-${toString idx}";
+            # Number first: yami labels a workspace with its name's first character.
+            name = "${toString idx}-${output}";
             value = {
               open-on-output = output;
               layout.gaps = 5;
@@ -358,11 +345,12 @@
         ];
       };
 
-      # Transparency is DMS's (Settings > Window Rules), which writes these
-      # rules here. Included after window-rules above, so DMS's rules win.
-      extraSettings = [
-        {include = [{optional = true;} "~/.config/niri/dms/windowrules.kdl"];}
-      ];
+      # yami's niri part (look, keys, window rules, colours, screens), which
+      # yami-shell writes on every start. niri runs this store config, not
+      # ~/.config/niri/config.kdl, so it is included here, after the settings
+      # above, so yami wins. The shell itself is yami-shell.service
+      # (nixos/desktop/yami.nix), which quits the one this file also spawns.
+      extraSettings = [{include = [{optional = true;} "~/.config/yami/niri/yami.kdl"];}];
     };
   };
 }
