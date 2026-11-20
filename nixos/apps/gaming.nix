@@ -1,4 +1,4 @@
-{...}: {
+{self, ...}: {
   flake.nixosModules.gaming = {pkgs, ...}: let
     # WFHelper reads the login token out of Warframe's memory. appimage-run
     # puts it in a bubblewrap user namespace and Flatpak Steam puts the game
@@ -29,6 +29,50 @@
           exec "$dir/wfhelper" --no-sandbox --ozone-platform=x11 "$@"
         '';
       };
+
+    # YGO Omega isn't packaged anywhere: upstream ships one zip behind a moving
+    # "Latest" tag (no stable hash to pin) and updates itself in place, so
+    # the install dir must be writable. First launch downloads it into a
+    # persisted dir; after that the game's own updater keeps it current.
+    # Runs on nix-ld with the AppImage FHS libraries, like wfhelper.
+    ygo-omega = let
+      fhs = pkgs.appimageTools.defaultFhsEnvArgs;
+    in
+      pkgs.writeShellApplication {
+        name = "ygo-omega";
+        runtimeInputs = with pkgs; [coreutils curl unzip libnotify];
+        text = ''
+          dir="''${XDG_DATA_HOME:-$HOME/.local/share}/ygo-omega"
+          bin="$dir/YGO Omega.x86_64"
+          if [ ! -f "$bin" ]; then
+            notify-send -a "YGO Omega" "YGO Omega" "Downloading the game (~160 MB)..." || true
+            mkdir -p "$dir"
+            tmp=$(mktemp -d)
+            trap 'rm -rf "$tmp"' EXIT
+            curl -fL -o "$tmp/omega.zip" \
+              https://github.com/duelists-unite/omega-releases/releases/download/Latest/linux-x64.zip
+            unzip -q -o "$tmp/omega.zip" -d "$dir"
+          fi
+          chmod +x "$bin"
+          icon="$dir/YGO Omega_Data/Resources/UnityPlayer.png"
+          if [ -f "$icon" ]; then
+            mkdir -p "$HOME/.local/share/icons"
+            cp -f "$icon" "$HOME/.local/share/icons/ygo-omega.png"
+          fi
+          cd "$dir"
+          export LD_LIBRARY_PATH="$dir:${pkgs.lib.makeLibraryPath (fhs.targetPkgs pkgs ++ fhs.multiPkgs pkgs ++ [pkgs.sqlite])}"
+          exec "$bin" "$@"
+        '';
+      };
+    ygo-omega-desktop = pkgs.makeDesktopItem {
+      name = "ygo-omega";
+      desktopName = "YGO Omega";
+      comment = "The Ultimate Yu-Gi-Oh! Simulator";
+      exec = "ygo-omega %u";
+      icon = "ygo-omega";
+      categories = ["Game" "CardGame"];
+      startupWMClass = "YGOOmega";
+    };
   in {
     programs = {
       gamescope.enable = true;
@@ -36,12 +80,30 @@
 
     environment.systemPackages = with pkgs; [
       mangohud
+      moonlight-qt
       wfhelper
+      ygo-omega
+      ygo-omega-desktop
+      self.packages.${pkgs.stdenv.hostPlatform.system}.cubi
     ];
 
-    # WFHelper's login session, overlay settings and stats history.
+    # Default Minecraft server port, for Cubi's servers; one more per extra
+    # server running at once.
+    networking.firewall.allowedTCPPorts = [25565];
+
     persistence.data.directories = [
+      # WFHelper's login session, overlay settings and stats history.
       ".config/WFHelper"
+      # Cubi: server list, settings and its downloaded Java runtimes. The servers
+      # themselves live wherever they were created (Documents is persisted).
+      ".minecraft_server_gui"
+      ".config/Minecraft Local Server GUI"
+      # YGO Omega itself (self-updating), with its decks, replays and login.
+      ".local/share/ygo-omega"
+      # Unity keeps settings under the company/product name.
+      ".config/unity3d/Duelists Unite"
+      # Moonlight: paired hosts and their client certificate.
+      ".config/Moonlight Game Streaming Project"
     ];
 
     persistence.cache.directories = [

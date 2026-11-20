@@ -1,0 +1,25 @@
+{
+  "helium": {"name": "Helium", "icon": "helium", "category": "Browser", "included": true},
+  "firefox": {"name": "Firefox", "icon": "firefox", "category": "Browser", "nix": "firefox", "persist": [".mozilla"], "defaults": {"firefox.desktop": ["browser"]}},
+  "chromium": {"name": "Chromium", "icon": "chromium", "category": "Browser", "nix": "chromium", "persist": [".config/chromium"], "defaults": {"chromium-browser.desktop": ["browser"]}},
+  "brave": {"name": "Brave", "icon": "brave-browser", "category": "Browser", "nix": "brave", "persist": [".config/BraveSoftware"], "defaults": {"brave-browser.desktop": ["browser"]}},
+  "zen": {"name": "Zen", "icon": "app.zen_browser.zen", "category": "Browser", "flatpak": "app.zen_browser.zen", "defaults": {"app.zen_browser.zen.desktop": ["browser"]}},
+
+  "zed": {"name": "Zed", "icon": "dev.zed.Zed", "category": "Code editor", "included": true},
+  "vscodium": {"name": "VSCodium", "icon": "vscodium", "category": "Code editor", "nix": "vscodium", "persist": [".config/VSCodium", ".vscode-oss"], "defaults": {"codium.desktop": ["text"]}},
+  "vscode": {"name": "VS Code", "icon": "visual-studio-code", "category": "Code editor", "nix": "vscode", "persist": [".config/Code", ".vscode"], "defaults": {"code.desktop": ["text"]}},
+  "neovim": {"name": "Neovim", "icon": "nvim", "category": "Code editor", "nix": "neovim", "persist": [".config/nvim", ".local/share/nvim", ".local/state/nvim"], "defaults": {"nvim.desktop": ["text"]}},
+  "helix": {"name": "Helix", "icon": "helix", "category": "Code editor", "nix": "helix", "persist": [".config/helix"], "defaults": {"Helix.desktop": ["text"]}},
+  "idea": {"name": "IntelliJ IDEA", "icon": "intellij-idea-community", "category": "Code editor", "flatpak": "com.jetbrains.IntelliJ-IDEA-Community"},
+
+  "libreoffice": {"name": "LibreOffice", "icon": "libreoffice-startcenter", "category": "Office & notes", "nix": "libreoffice", "persist": [".config/libreoffice"], "defaults": {"writer.desktop": ["document"], "calc.desktop": ["spreadsheet"], "impress.desktop": ["presentation"]}},
+  "onlyoffice": {"name": "ONLYOFFICE", "icon": "onlyoffice-desktopeditors", "category": "Office & notes", "nix": "onlyoffice-desktopeditors", "persist": [".config/onlyoffice", ".local/share/onlyoffice"], "defaults": {"onlyoffice-desktopeditors.desktop": ["document", "spreadsheet", "presentation"]}},
+  "obsidian": {"name": "Obsidian", "icon": "obsidian", "category": "Office & notes", "nix": "obsidian", "persist": [".config/obsidian"]},
+
+  "vesktop": {"name": "Vesktop", "icon": "dev.vencord.Vesktop", "category": "Chat & media", "included": true},
+  "telegram": {"name": "Telegram", "icon": "org.telegram.desktop", "category": "Chat & media", "nix": "telegram-desktop", "persist": [".local/share/TelegramDesktop"]},
+  "signal": {"name": "Signal", "icon": "signal-desktop", "category": "Chat & media", "nix": "signal-desktop", "persist": [".config/Signal"]},
+  "spotify": {"name": "Spotify", "icon": "spotify", "category": "Chat & media", "flatpak": "com.spotify.Client"},
+  "vlc": {"name": "VLC", "icon": "vlc", "category": "Chat & media", "included": true},
+  "mpv": {"name": "mpv", "icon": "mpv", "category": "Chat & media", "included": true}
+}

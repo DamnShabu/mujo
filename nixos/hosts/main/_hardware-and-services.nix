@@ -22,6 +22,11 @@
     dockerCompat = true;
     defaultNetwork.settings.dns_enabled = true;
   };
+  # Rootless API socket ($XDG_RUNTIME_DIR/podman/podman.sock), which Podman
+  # Desktop and compose tools connect to.
+  systemd.user.sockets.podman.wantedBy = ["sockets.target"];
+  # Rootless podman images, containers and volumes.
+  persistence.data.directories = [".local/share/containers"];
 
   # The journal had grown to 3.6 GB: the default cap is 10% of the filesystem,
   # and /var/log lives on a 3.7 TB volume.
@@ -84,6 +89,8 @@
     "/var/lib/coolercontrol"
     # Kernel crash reports, archived by systemd-pstore (security/mineral.nix keeps efi_pstore on).
     "/var/lib/systemd/pstore"
+    # Rootful podman images, containers and volumes.
+    "/var/lib/containers"
   ];
 
   environment.localBinInPath = true;
@@ -103,6 +110,9 @@
     tmux
 
     rtk
+
+    podman-desktop
+    podman-compose
   ];
 
   xdg.portal = {

@@ -38,6 +38,11 @@
         # before journald flushes it (archived by systemd-pstore, see
         # hosts/main/_hardware-and-services.nix).
         settings.debug.efipstore = true;
+        # slab_debug=FZ red-zones and sanity-checks every kernel heap object
+        # and forces the slab slow path: ~1 GB of unreclaimable slab at idle
+        # and CPU on every allocation. init_on_free, slab_nomerge (kernel.nix)
+        # and hardened usercopy stay; mineral's performance preset drops this too.
+        settings.kernel.slab-debug = false;
       };
     };
   };

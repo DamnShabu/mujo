@@ -70,17 +70,15 @@
       inputs.flake-parts.follows = "flake-parts";
     };
 
-    skwd-wall = {
-      url = "github:liixini/skwd-wall";
-      # Its own nixpkgs drifts from ours; the binaries it builds then link an
-      # older glibc than the system Mesa in /run/opengl-driver and lose EGL.
-      inputs.release.inputs.nixpkgs.follows = "nixpkgs";
-    };
-
     # DankMaterialShell (now Dux Shell), pinned to a release: nixpkgs lags.
     # nixos/desktop/dms.nix.
     dms = {
       url = "github:AvengeMedia/DankMaterialShell/v2.0.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    # yami, the shell for now (nixos/desktop/yami.nix).
+    yami = {
+      url = "github:Trendorin/yami";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };

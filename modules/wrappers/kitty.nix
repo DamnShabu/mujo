@@ -44,12 +44,11 @@
         }
         // lib.optionalAttrs (config.shell != "") {shell = config.shell;};
 
-      # Colours, tab colours and background opacity all come from DMS, which
-      # rewrites these on every theme change and then sends kitty SIGUSR1 to
-      # reload (dms.nix). Last in the file, so nothing above overrides them.
+      # Colours and tab colours come from yami, which rewrites this on every
+      # theme change and then sends kitty SIGUSR1 to reload (yami.nix). Last
+      # in the file, so nothing above overrides them.
       extraConfig = lib.mkAfter ''
-        include ~/.config/kitty/dank-theme.conf
-        include ~/.config/kitty/dank-tabs.conf
+        include ~/.config/kitty/yami-colors.conf
       '';
 
       keybindings = {

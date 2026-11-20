@@ -29,6 +29,13 @@
   hardware.amdgpu.initrd.enable = true;
   services.xserver.videoDrivers = ["amdgpu"];
 
+  # TTM keeps freed GPU (write-combined/uncached) pages in a pool for reuse,
+  # capped by default at half of RAM (~31 GB here). Those pages show up in
+  # no meminfo or cgroup counter -- just "used" -- and after a few days of
+  # gaming the pool held ~2.7 GB at idle. 262144 pages = 1 GB is plenty to
+  # absorb allocation churn; past it, freed pages go back to the system.
+  boot.kernelParams = ["ttm.page_pool_size=262144"];
+
   # LACT: clocks, temperatures, fan speed, power draw and VRAM use, with a GUI
   # (`lact gui`) on top of a small root daemon -- the first place to look when
   # a game stutters or the card throttles. Without overdrive it reads all of
