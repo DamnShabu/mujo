@@ -29,6 +29,9 @@
     # quit`). yami.kdl's own spawn-at-startup loop can still start one at
     # login; it is quit first, so this unit owns the one shell there is.
     # `yami restart` execs in place, so it stays this unit's process.
+    # Shells started at the same moment all run: yami's second-copy check
+    # (ipc.rs serve) is check-then-bind. So the take-over first waits for
+    # niri's copy to answer, then quits it (exit 0 ends niri's until-loop).
     systemd.user.services.yami-shell = {
       description = "yami shell";
       partOf = ["graphical-session.target"];
@@ -39,6 +42,9 @@
       environment.PATH = lib.mkForce null;
       serviceConfig = {
         ExecStartPre = pkgs.writeShellScript "yami-shell-take-over" ''
+          # ponytail: fixed 5s wait for niri's copy, also paid on a restart
+          # with no shell running (crash, `yami msg quit`).
+          for _ in $(seq 50); do ${shell} msg ping >/dev/null 2>&1 && break; sleep 0.1; done
           ${shell} msg quit >/dev/null 2>&1 || exit 0
           for _ in $(seq 50); do ${shell} msg ping >/dev/null 2>&1 || exit 0; sleep 0.1; done
         '';
@@ -51,7 +57,11 @@
         KillMode = "process";
       };
     };
-    systemd.user.targets.graphical-session.upholds = ["yami-shell.service"];
+    # The package's XDG autostart entry starts a third shell: yami reads
+    # ~/.config/niri/config.kdl to see whether niri starts it, and niri
+    # runs a store config here, so it never does.
+    systemd.user.units."app-yami\\x2dshell@autostart.service".enable = false;
+    systemd.user.targets.graphical-session.upholds = ["yami-shell.service" "yami-polkit-reregister.service"];
     # A switch doesn't restart user units: when the shell running is not
     # this generation's binary, restart it.
     system.userActivationScripts.yamiShell = ''
@@ -63,11 +73,38 @@
 
     # The shell is the polkit agent; only one agent can register.
     security.soteria.enable = lib.mkForce false;
+    # The shell's yami-agents is that agent, but it registers with
+    # polkitd only once, at start: when polkitd restarts (a switch that
+    # touches it) pkexec has no agent to ask until the next login. Each new
+    # owner of polkit's bus name gets the agent re-execed (--reload), which
+    # registers it again. A user activation script can't do this: a switch
+    # runs those before it restarts system units.
+    systemd.user.services.yami-polkit-reregister = {
+      description = "re-register yami's polkit agent when polkitd restarts";
+      partOf = ["graphical-session.target"];
+      after = ["graphical-session.target"];
+      serviceConfig = {
+        ExecStart = pkgs.writeShellScript "yami-polkit-reregister" ''
+          ${pkgs.glib}/bin/gdbus monitor --system --dest org.freedesktop.PolicyKit1 |
+            while read -r line; do
+              case $line in
+                *" is owned by "*) ${config.programs.yami.package}/bin/yami-agents --reload || true ;;
+              esac
+            done
+        '';
+        Restart = "always";
+        RestartSec = 5;
+      };
+    };
 
     persistence.data.directories = [
       ".config/yami"
       ".local/state/yami"
       ".local/share/yami"
+      # yami's cursor theme, named in yami/niri/cursor.kdl. Lost at boot,
+      # niri falls back, and yami writes it again under the same name,
+      # which niri doesn't reload on.
+      ".local/share/icons"
       # yami-colors.conf, which kitty includes (modules/wrappers/kitty.nix):
       # yami writes it only on a theme change, not at start.
       ".config/kitty"

@@ -42,7 +42,9 @@
     };
 
     environment.variables = {
-      XCURSOR_THEME = cursorThemeName;
+      # No XCURSOR_THEME: it would beat yami's cursor for every app started
+      # outside niri (the shell's launcher too). Unset, apps take "default",
+      # which yami points at its cursor in ~/.local/share/icons/default.
       XCURSOR_SIZE = "24";
       # Quickshell (DMS) resolves freedesktop icon names against this theme.
       QS_ICON_THEME = iconThemeName;

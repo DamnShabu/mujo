@@ -47,8 +47,9 @@
           skip-at-startup = _: {};
         };
 
+        # No theme: niri's default, "default", is ~/.local/share/icons/default,
+        # which yami points at its cursor (yami's cursor.kdl names it outright).
         cursor = {
-          xcursor-theme = "Bibata-Modern-Classic";
           xcursor-size = 24;
         };
 
