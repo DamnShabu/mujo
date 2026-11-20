@@ -55,6 +55,14 @@
 
           # Disable kexec to prevent live replacement of the running kernel
           "kernel.kexec_load_disabled" = 1;
+
+          # No function tracer: root-level malware hooks it to hide itself.
+          "kernel.ftrace_enabled" = 0;
+
+          # BPF runs in the interpreter, not the JIT -- no attacker-shaped
+          # native code in kernel memory. Unprivileged BPF is off anyway, so
+          # this only slows systemd's cgroup filters, which are tiny.
+          "net.core.bpf_jit_enable" = 0;
         };
       };
     };
