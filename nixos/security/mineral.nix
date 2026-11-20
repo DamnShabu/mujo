@@ -29,7 +29,8 @@
         filesystems.enable = false;
 
         kernel-modules.enable = false; # Mujo manages driver and kernel module loading
-        settings.misc.nix-wheel = false; # Allow normal nix operation
+        # The compatibility preset turns this off; only @wheel may use the nix daemon.
+        settings.misc.nix-wheel = true;
         # Mujo sets kernel.sysrq = 16 (emergency sync only) in kernel.nix; mineral
         # mkForce'd it to 0 over that, silently, and the kernel test failed on it.
         settings.kernel.sysrq = "none";

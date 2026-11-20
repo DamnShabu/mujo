@@ -29,6 +29,11 @@
         "net.ipv4.conf.all.send_redirects" = 0;
         "net.ipv4.conf.default.send_redirects" = 0;
 
+        # Not even redirects from the listed gateway; nix-mineral sets 1 at
+        # mkOverride 900, which this plain assignment beats.
+        "net.ipv4.conf.all.secure_redirects" = 0;
+        "net.ipv4.conf.default.secure_redirects" = 0;
+
         # Reject IP source routed packets
         "net.ipv4.conf.all.accept_source_route" = 0;
         "net.ipv4.conf.default.accept_source_route" = 0;

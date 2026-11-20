@@ -1,5 +1,9 @@
 {self, ...}: {
-  flake.nixosModules.gaming = {pkgs, ...}: let
+  flake.nixosModules.gaming = {
+    config,
+    pkgs,
+    ...
+  }: let
     # WFHelper reads the login token out of Warframe's memory. appimage-run
     # puts it in a bubblewrap user namespace and Flatpak Steam puts the game
     # in another; a sibling namespace has no CAP_SYS_PTRACE over the game, so
@@ -76,7 +80,16 @@
   in {
     programs = {
       gamescope.enable = true;
+      # Governor to performance + renice while a game runs. Flatpak Steam
+      # reaches it through xdg-desktop-portal's GameMode proxy, so launch
+      # options are just `gamemoderun %command%`.
+      gamemode = {
+        enable = true;
+        settings.general.renice = 10;
+      };
     };
+    # renice needs this group.
+    users.users.${config.preferences.user.name}.extraGroups = ["gamemode"];
 
     environment.systemPackages = with pkgs; [
       mangohud
