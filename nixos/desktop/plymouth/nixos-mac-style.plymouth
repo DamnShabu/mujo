@@ -29,7 +29,9 @@ DialogClearsFirmwareBackground=true
 MessageBelowAnimation=true
 
 [boot-up]
-UseEndAnimation=true
+# Quit at once: playing the end animation out first held the login screen
+# ~2.8s (plymouth-quit-wait) on every boot.
+UseEndAnimation=false
 UseFirmwareBackground=false
 
 [shutdown]

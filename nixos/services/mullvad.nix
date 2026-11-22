@@ -131,14 +131,10 @@
   in {
     # Requires the impermanence module (defines persistence.*): the settings
     # dir below is only persisted across reboots when it is active.
-    # Daemon/CLI come from the default package (pkgs.mullvad) and the GUI from
-    # gui.enable (pkgs.mullvad-vpn); nixpkgs keeps both on the same release.
-    # No autostart: the GUI is a ~340 MB Electron app and the daemon already
-    # auto-connects (auto_connect above). Launch it from the menu when needed.
-    services.mullvad-vpn = {
-      enable = true;
-      gui.enable = true;
-    };
+    # Daemon and CLI only (pkgs.mullvad): the GUI is a ~190 MB Electron app
+    # and the daemon already auto-connects (auto_connect above). `mullvad`
+    # covers status, relay and account. gui.enable = true brings it back.
+    services.mullvad-vpn.enable = true;
     # The daemon writes account/device/settings state to MULLVAD_SETTINGS_DIR
     # (default /etc/mullvad-vpn), but /etc is tmpfs. Redirect it to a
     # root-owned dir persisted at system level so the account survives reboot.

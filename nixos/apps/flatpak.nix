@@ -29,6 +29,9 @@
       # update.onActivation so a rebuild stays offline-capable and does not
       # wait on Flathub.
       update.auto.enable = true;
+      # Runtimes no app uses any more (old GNOME/KDE platforms, i386 GL)
+      # otherwise pile up, ~4 GB here.
+      uninstallUnused = true;
 
       overrides = {
         global.Context = {

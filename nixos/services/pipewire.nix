@@ -28,7 +28,9 @@
               # allowed-rates still lets an idle graph switch for hi-res files.
               "default.clock.rate" = 48000;
               "default.clock.allowed-rates" = [44100 48000 88200 96000 192000 352800 384000];
-              "default.clock.quantum" = 1024;
+              # 512 = 10.7ms at 48k for apps that don't ask for a quantum (1024 was
+              # 21ms). Raise it back if xruns return.
+              "default.clock.quantum" = 512;
               # 32 let clients drag the graph under 1ms and xrun (crackle) under load.
               "default.clock.min-quantum" = 256;
               "default.clock.max-quantum" = 4096;

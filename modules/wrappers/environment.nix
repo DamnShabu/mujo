@@ -14,8 +14,6 @@
       pkgs.nixd
       pkgs.statix
       pkgs.alejandra
-      pkgs.manix
-      pkgs.nix-inspect
       pkgs.file
       pkgs.unzip
       pkgs.zip
@@ -36,7 +34,7 @@
       pkgs.imv
       pkgs.mpv
       pkgs.mpvpaper
-      pkgs.ffmpeg-full
+      pkgs.ffmpeg
       pkgs.yt-dlp
       pkgs.jq
       pkgs.lazygit

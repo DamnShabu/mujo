@@ -6,6 +6,15 @@
   ...
 }: {
   hardware.cpu.intel.updateMicrocode = true;
+  # Only this CPU's microcode (CPUID 0xB0671, Raptor Lake B0: 13th/14th-gen
+  # i9/i7 K) in the initrd: 242 KiB instead of every Intel CPU's, 16 MiB per
+  # generation on /boot. A CPU with another signature gets no early update;
+  # drop this override when swapping to one.
+  hardware.cpu.intel.microcodePackage = pkgs.runCommand "microcode-intel-b0671" {} ''
+    mkdir $out
+    ${pkgs.iucode-tool}/bin/iucode_tool -tr -s 0xb0671 \
+      --write-earlyfw=$out/intel-ucode.img ${pkgs.microcode-intel}/intel-ucode.img
+  '';
   # The 14900K's two 6.0 GHz cores (cpu8-9, cpu10-11 with their hyperthreads)
   # have degraded: cpu8 miscomputes under stress-ng --verify within seconds
   # (SIGFPE, corrupt zlib data) while cpu2 passes 9 minutes. Cap them at the
@@ -58,10 +67,16 @@
     };
   };
 
-  # CoolerControl: fan and pump curves (GUI `coolercontrol`). Its root daemon
-  # serves an API on localhost:11987 only; the first login forces a change of
-  # the default password, so do that before anything else.
-  programs.coolercontrol.enable = true;
+  # CoolerControl: fan and pump curves. Its root daemon serves the API and the
+  # same web UI the Qt GUI wraps on http://localhost:11987 only; the first login
+  # forces a change of the default password, so do that before anything else.
+  # The daemon by hand rather than programs.coolercontrol, which also installs
+  # that GUI: qtwebengine, 425 MiB of the system closure.
+  systemd.packages = [pkgs.coolercontrol.coolercontrold];
+  systemd.services.coolercontrold = {
+    wantedBy = ["multi-user.target"];
+    environment.CC_SERVICE_DIR = "/run/systemd/system";
+  };
   # AUXTIN4 is an unconnected input that spikes to 127 C, which aborts fan
   # calibration. coolercontrold honours lm-sensors `ignore` (read at startup).
   environment.etc."sensors.d/nct6798.conf".text = ''
@@ -92,6 +107,10 @@
       mode = "0700";
     }
     "/var/lib/coolercontrol"
+    # Timer stamps. On the tmpfs root they reset every boot, so Persistent=
+    # timers (nh clean, fstrim, flatpak updates) never caught up a missed run:
+    # nix-gc had not run once since July.
+    "/var/lib/systemd/timers"
     # Kernel crash reports, archived by systemd-pstore (security/mineral.nix keeps efi_pstore on).
     "/var/lib/systemd/pstore"
     # Rootful podman images, containers and volumes.
@@ -108,15 +127,11 @@
   environment.systemPackages = with pkgs; [
     glib
 
-    android-tools
-
     nodejs
-    bun
     tmux
 
     rtk
 
-    podman-desktop
     podman-compose
   ];
 
@@ -139,13 +154,10 @@
     };
   };
 
-  # SDDM's Qt greeter runs in its own user session (uid 175) and reaches for
-  # xdg-desktop-portal to read the colour scheme. That session has no
-  # compositor and no DISPLAY, so the gtk backend dies with "cannot open
-  # display:" five times and hits its start limit on every boot, while the
-  # gnome backend logs a dependency failure for each attempt. The greeter has
-  # never actually got a portal out of this; skip the units there rather than
-  # let them flap. The real session (uid 1000) activates portals only after
+  # The greeter's session (greetd's `greeter` user, SDDM's before it) has no
+  # compositor and no DISPLAY: portals started there die with "cannot open
+  # display:" until they hit their start limit. Skip the units there rather
+  # than let them flap. The real session (uid 1000) activates portals only after
   # niri has exported WAYLAND_DISPLAY, and is unaffected.
   systemd.user.services =
     lib.genAttrs [
@@ -154,7 +166,7 @@
       "xdg-desktop-portal-gnome"
     ] (_: {
       overrideStrategy = "asDropin";
-      unitConfig.ConditionUser = "!sddm";
+      unitConfig.ConditionUser = "!greeter";
       # The systemd user manager hands its units a PATH of just coreutils,
       # findutils, grep, sed and systemd. GLib refuses to build a GAppInfo for
       # any desktop entry whose Exec/TryExec program is not resolvable on PATH,

@@ -1,4 +1,4 @@
-{self, ...}: {
+{...}: {
   flake.nixosModules.gaming = {
     config,
     pkgs,
@@ -80,24 +80,38 @@
   in {
     programs = {
       gamescope.enable = true;
-      # Governor to performance + renice while a game runs. Flatpak Steam
-      # reaches it through xdg-desktop-portal's GameMode proxy, so launch
-      # options are just `gamemoderun %command%`.
+      # Renice + power-profiles-daemon to performance while a game runs.
+      # Flatpak Steam reaches it through xdg-desktop-portal's GameMode proxy,
+      # so launch options are just `gamemoderun %command%`. ppd owns EPP and
+      # the governor; gamemode's own governor switch would fight it.
       gamemode = {
         enable = true;
-        settings.general.renice = 10;
+        settings = {
+          general = {
+            renice = 10;
+            desiredgov = "powersave";
+            defaultgov = "powersave";
+          };
+          custom = {
+            start = "${pkgs.power-profiles-daemon}/bin/powerprofilesctl set performance";
+            end = "${pkgs.power-profiles-daemon}/bin/powerprofilesctl set balanced";
+          };
+        };
       };
     };
+    # Kernel NT sync objects for Proton 11 / GE: better frame pacing in
+    # CPU-bound games. Built as a module, never autoloaded; /dev/ntsync is
+    # 0666 by the driver itself.
+    boot.kernelModules = ["ntsync"];
+
     # renice needs this group.
     users.users.${config.preferences.user.name}.extraGroups = ["gamemode"];
 
     environment.systemPackages = with pkgs; [
-      mangohud
       moonlight-qt
       wfhelper
       ygo-omega
       ygo-omega-desktop
-      self.packages.${pkgs.stdenv.hostPlatform.system}.cubi
     ];
 
     # Default Minecraft server port, for Cubi's servers; one more per extra

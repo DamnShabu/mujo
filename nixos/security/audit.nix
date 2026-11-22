@@ -2,7 +2,6 @@
   flake.nixosModules.security-audit = {
     config,
     lib,
-    pkgs,
     ...
   }: let
     cfg = config.security.mujo;
@@ -23,11 +22,10 @@
       # Auditd service for event logging
       security.auditd.enable = lib.mkDefault true;
 
-      # Vulnerability scanner and curated false-positive / build-time artifact whitelist
-      environment.systemPackages = [
-        pkgs.vulnix
-        pkgs.lynis
-      ];
+      # The scanners run on demand, not installed (vulnix alone is 175 MiB):
+      #   nix run nixpkgs#vulnix -- --system --whitelist /etc/mujo/vulnix-whitelist.toml
+      #   nix run nixpkgs#lynis -- audit system --profile /etc/lynis/mujo.prf
+      # tests/security/test-vulnerability-scan.sh already falls back to nix run.
 
       environment.etc."mujo/vulnix-whitelist.toml".source = ./vulnix-whitelist.toml;
       environment.etc."lynis/mujo.prf".source = ./lynis-mujo.prf;

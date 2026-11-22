@@ -6,7 +6,14 @@
   }: let
     user = config.preferences.user.name;
   in {
-    services.flatpak.packages = ["com.valvesoftware.Steam"];
+    services.flatpak.packages = [
+      "com.valvesoftware.Steam"
+      # Host gamescope/MangoHud are invisible inside the sandbox; these are
+      # what `gamescope -- %command%` and MANGOHUD=1 find there. The branch
+      # tracks Steam's runtime (org.freedesktop.Platform).
+      "org.freedesktop.Platform.VulkanLayer.gamescope//26.08"
+      "org.freedesktop.Platform.VulkanLayer.MangoHud//26.08"
+    ];
 
     # Lets launch options escape to the host with `flatpak-spawn --host`;
     # WFHelper has to run there (see gaming.nix). This is a full sandbox
