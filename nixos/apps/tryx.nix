@@ -51,6 +51,30 @@
       enable = true;
       motherboard = null;
     };
+    # A root daemon with an unauthenticated SDK port (127.0.0.1:6742) whose
+    # protocol has had file-write bugs: root with no capabilities, a
+    # read-only system and only the USB/hidraw nodes it drives.
+    systemd.services.openrgb.serviceConfig = {
+      CapabilityBoundingSet = "";
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ReadWritePaths = ["/var/lib/OpenRGB"];
+      ProtectHome = true;
+      PrivateTmp = true;
+      DeviceAllow = ["char-hidraw rw" "char-usb_device rw"];
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectKernelLogs = true;
+      ProtectControlGroups = true;
+      ProtectClock = true;
+      ProtectHostname = true;
+      RestrictNamespaces = true;
+      RestrictRealtime = true;
+      LockPersonality = true;
+      RestrictAddressFamilies = ["AF_UNIX" "AF_INET" "AF_INET6" "AF_NETLINK"];
+      SystemCallArchitectures = "native";
+      SystemCallFilter = ["@system-service"];
+    };
 
     # OpenRGB's rules match SUBSYSTEMS=="usb|hidraw" (any ancestor), so the
     # input nodes under each supported keyboard get uaccess too: an ACL that

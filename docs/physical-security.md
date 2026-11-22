@@ -111,6 +111,63 @@ false` and rebuild from a working generation or a NixOS installer chroot.
 
 ---
 
+## 2b. Root Volume Encryption Runbook
+
+Secure Boot checks only the stub, kernel and initrd. Everything after that comes from
+`btrfs_vg/root`, which is unencrypted: `/nix/store` (the lock screen, the unlock script,
+`pam_unix`), `/var/lib/sbctl` (the Secure Boot signing keys), `/persist/passwd` (a hash of
+the data volume's password) and `persistence.plain` (niri and kitty config that runs at
+login). Anyone with the SSD for a few minutes can read the signing keys, or patch the store
+to capture the password at the next unlock. Encrypting the root closes all of that.
+
+The design keeps today's boot: the TPM opens the root in the initrd with no prompt, but only
+for a boot chain verified by our Secure Boot keys (PCR 7). The data volume keeps its own
+password. The switch is `encryptRoot` in `nixos/hosts/main/disko.nix`.
+
+**Before you start.** Back up `/persist` (it holds the Secure Boot keys, Mullvad, flatpaks and
+the system state) to an encrypted external drive. Have a Fedora or Ubuntu live USB: they boot
+with Secure Boot on, because Microsoft's keys stay enrolled. The NixOS ISO does not.
+
+1. **Prepare the generation, but don't use it yet.** Set `encryptRoot = true`, then
+   `pkexec nixos-rebuild boot --flake /home/user/nixconf#main`. The current generation stays
+   in the boot menu (hold Space at boot), and it still boots as long as step 2 hasn't run.
+2. **Encrypt in place, from the live USB.** This can be resumed if interrupted, but not undone:
+   ```bash
+   vgchange -ay btrfs_vg
+   mount /dev/btrfs_vg/root /mnt && btrfs filesystem resize -64M /mnt && umount /mnt
+   cryptsetup reencrypt --encrypt --type luks2 --reduce-device-size 32M /dev/btrfs_vg/root
+   #   the passphrase it asks for is the recovery passphrase: long, random, written down offline
+   cryptsetup open /dev/btrfs_vg/root root
+   mount /dev/mapper/root /mnt && btrfs filesystem resize max /mnt && umount /mnt
+   ```
+3. **Boot the new generation.** It asks for the recovery passphrase (the TPM has no key yet).
+4. **Rotate what was readable until now**, before sealing anything to PCR 7:
+   - **The Secure Boot keys.** Move `/var/lib/sbctl` aside, put the firmware in Setup Mode,
+     rebuild (`autoGenerateKeys` makes new keys), reboot (`autoEnrollKeys` enrolls them), then
+     re-enable enforcement (§2a).
+   - **The login/data password**, with `passwd` while the data is open: the old hash sat on
+     plain disk.
+5. **Seal the root to the TPM:**
+   ```bash
+   sudo systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 /dev/btrfs_vg/root
+   sudo systemd-cryptenroll --recovery-key /dev/btrfs_vg/root   # keep it offline too
+   ```
+   Add `--tpm2-with-pin=yes` to also require a PIN at boot. That protects against TPM
+   sniffing and fault attacks, at the cost of a boot prompt.
+6. Reboot. There should be no prompt. Then `mujo-inventory`: the system side is now ciphertext.
+
+**What stays true.** Any generation signed by our keys unlocks the root, so a firmware setup
+password and enforced Secure Boot (§2a) are what hold this up. Re-enrolling Secure Boot keys
+or a firmware update that changes the db changes PCR 7. The next boot then asks for the
+recovery passphrase; run step 5 again. In-place encryption doesn't erase the old plaintext
+blocks the SSD keeps in reserve: the rotation in step 4 is what makes them worthless.
+
+**Rollback.** Before step 2, pick the previous generation in the boot menu. After step 2,
+the previous generations can't mount the root: keep `encryptRoot = true`, and repair from the
+live USB (`cryptsetup open` with the recovery passphrase).
+
+---
+
 ## 3. Physical Extraction & "Stolen Drive" Attack Defense
 
 ### Attack Scenario

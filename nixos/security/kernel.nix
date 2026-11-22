@@ -2,11 +2,55 @@
   flake.nixosModules.security-kernel = {
     config,
     lib,
+    pkgs,
     ...
   }: let
     cfg = config.security.mujo;
+    # Protocols and filesystems this desktop never uses, which an unprivileged
+    # user namespace (Flatpak, browsers) can still get autoloaded with one
+    # socket() or mount() call: the usual home of userns LPEs. `install
+    # ... false` refuses an explicit modprobe too, unlike `blacklist`.
+    # nix-mineral's own list is off (kernel-modules.enable = false in mineral.nix).
+    # firewire: DMA-capable, and the IOMMU is off. bluetooth: disabled in desktop.nix.
+    deniedModules = [
+      "dccp"
+      "sctp"
+      "rds"
+      "tipc"
+      "n_hdlc"
+      "ax25"
+      "netrom"
+      "x25"
+      "rose"
+      "decnet"
+      "econet"
+      "af_802154"
+      "ipx"
+      "appletalk"
+      "psnap"
+      "p8022"
+      "p8023"
+      "can"
+      "atm"
+      "openvswitch"
+      "l2tp_core"
+      "cramfs"
+      "freevxfs"
+      "jffs2"
+      "hfs"
+      "hfsplus"
+      "vivid"
+      "firewire_core"
+      "firewire_ohci"
+      "firewire_sbp2"
+      "bluetooth"
+      "btusb"
+    ];
   in {
     config = lib.mkIf (cfg.enable && cfg.kernel.enable) {
+      boot.extraModprobeConfig =
+        lib.concatMapStrings (m: "install ${m} ${pkgs.coreutils}/bin/false\n") deniedModules;
+
       boot = {
         # Kernel memory initialization and allocator hardening.
         #

@@ -57,6 +57,9 @@
               https://github.com/duelists-unite/omega-releases/releases/download/Latest/linux-x64.zip
             unzip -q -o "$tmp/omega.zip" -d "$dir"
           fi
+          # The zip ships GameAssembly.so 0666 and dirs 0777: any local
+          # account could swap the code this user runs.
+          chmod -R go-w "$dir"
           chmod +x "$bin"
           icon="$dir/YGO Omega_Data/Resources/UnityPlayer.png"
           if [ -f "$icon" ]; then
@@ -115,8 +118,8 @@
     ];
 
     # Default Minecraft server port, for Cubi's servers; one more per extra
-    # server running at once.
-    networking.firewall.allowedTCPPorts = [25565];
+    # server running at once. Wired LAN only.
+    networking.firewall.interfaces.eno1.allowedTCPPorts = [25565];
 
     persistence.data.directories = [
       # WFHelper's login session, overlay settings and stats history.
