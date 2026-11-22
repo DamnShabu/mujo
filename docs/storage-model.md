@@ -6,63 +6,60 @@ This document specifies the storage layout, persistence classification, swap lea
 
 ## 1. Storage Architecture & Partition Layout
 
-Mujo runs on a partitioned layout managed by Disko. Only swap is encrypted; `/persist` and `/nix` are plain btrfs:
+Managed by Disko (`nixos/hosts/main/disko.nix`). The system is plain; the user's data is LUKS2; swap is random-keyed:
 
 ```
 GPT Disk Partition Table
-├── ESP (/boot)        ── 2 GB FAT32 (EFI System Partition, signed kernels)
-├── Swap Partition     ── 16 GB (Ephemeral / Encrypted Swap)
-└── LVM Physical Vol   ── btrfs_vg
-     └── Btrfs Subvolumes:
-          ├── /root    ── (Unmounted / wiped; root is tmpfs)
-          ├── /persist ── Persistent host data (zstd:1, noatime)
-          │    └── secure/   ── 0700 root (polkit PIN hash)
-          └── /nix     ── Nix Store (zstd:1, noatime)
+├── BIOS boot          ── 1 MB (EF02)
+├── ESP (/boot)        ── 2 GB FAT32 (signed lanzaboote stubs)
+├── Swap               ── 16 GB, re-keyed every boot (randomEncryption)
+└── LVM PV ── btrfs_vg
+     ├── root (512 GB, plain btrfs)
+     │    ├── /root     ── unused; / is tmpfs (size=25%)
+     │    ├── /persist  ── system state (/persist/system) and
+     │    │               persistence.plain (/persist/userplain)
+     │    └── /nix      ── Nix store
+     └── data (rest, LUKS2 "data", never opened at boot)
+          ├── /userdata  ── persistence.data  → /persist/userdata
+          └── /usercache ── persistence.cache → /persist/usercache
 ```
 
 ### Secrets at rest
 
-There is no encrypted container. An earlier LUKS2 vault (`/persist/secure/mujo-vault.luks`) and the credential broker that read from it were removed as unused; a container file left behind on an existing install is no longer managed and can be deleted with `sudo rm` once it is known to be empty.
+`persistence.data` and `persistence.cache` (the home: `~/.ssh`, browser profiles, Flatpak data, the login keyring) live on the LUKS2 volume. Boot never opens it: autologin brings the session up behind yami's lock screen, and the password typed there opens the volume, mounts both subvolumes and unlocks the login keyring (`nixos/security/data-lock.nix`). Logout closes it again.
 
-Anything written under a persisted path is therefore plaintext on disk to someone holding the SSD. Secrets belong in the login keyring (gnome-keyring, encrypted with the login password), and `mujo-inventory` reports the ones it finds on `/persist`.
+What stays readable from a removed SSD is the system: the store, `/var/lib/flatpak`, `/persist/system`, and `/persist/userplain` (`persistence.plain`: only what the session needs before the unlock — yami's look, the welcome mark). Keep secrets out of `persistence.plain` and `persistence.directories`; `mujo-inventory` reports what it finds.
+
+The volume's passphrase is the login password. `passwd` changes both while the data is open; otherwise run `cryptsetup luksChangeKey /dev/btrfs_vg/data` as well.
 
 ---
 
-## 2. Sensitive Data Classification & Inventory
+## 2. Sensitive Data Classification
 
-Every path across the system falls into one of three classifications:
-
-| Category | Storage Location | Examples | Protection Strategy |
+| Category | Storage Location | Examples | Protection |
 |---|---|---|---|
-| **Persistent + Secret** | login keyring (`~/.local/share/keyrings`, under `/persist`) | API tokens, app passwords | Encrypted by gnome-keyring with the login password |
-| **Persistent + Non-Sensitive** | `/persist/` (Btrfs subvolume) | `/etc/nixos/`, system preferences, network connection names, package configurations | Standard POSIX DAC + user permissions |
-| **Ephemeral** | `tmpfs` (RAM) | `/`, `/tmp`, `/run`, coredumps, application scratch caches | Destroyed on shutdown/reboot |
+| **User data** | LUKS2 `data` (`/persist/userdata`, `/persist/usercache`) | home directories, keyring, SSH keys, browser and Flatpak data | Encrypted with the login password; closed until the lock screen opens it |
+| **System state** | `/persist/system`, `/persist/userplain` (plain btrfs) | `/etc/nixos`, `/var/log`, machine-id, Secure Boot keys, shell look | POSIX DAC only |
+| **Ephemeral** | `tmpfs` (RAM) | `/`, `/tmp`, `/run`, application scratch | Destroyed on shutdown/reboot |
 
 ### Prohibited Leakage Paths
-The following locations must never store persistent plaintext secrets:
-- `/persist/` outside the login keyring
+These must never hold persistent plaintext secrets:
+- `/persist/system` and `/persist/userplain`
 - `/var/log/` and `journald`
-- Unencrypted swap partitions
-- Crash dump / core dump files
-- Btrfs metadata and snapshot logs
+- Swap (random-keyed) and crash dumps (disabled)
+- Btrfs snapshots of the plain volume
 
 ---
 
 ## 3. Swap & Hibernation Protection
 
-1. **Ephemeral / Encrypted Swap**:
-   - Swap space is configured to prevent sensitive memory pages from surviving a reboot.
-   - Swap partitions are encrypted with a fresh random key at every boot (`dm-crypt` random key, set via `randomEncryption` on the disko swap entry). This is enforced, not merely recommended: `security.mujo.storage.encryptedSwap` asserts at build time that every entry in `config.swapDevices` is encrypted and that `boot.resumeDevice` is unset, so a future edit that reintroduces plain swap fails the build.
-   - Hibernation is therefore unsupported. A suspend-to-disk image cannot be read back under a key that no longer exists.
-   - Core dumps are the other route from RAM to disk. `systemd.coredump.settings.Coredump.Storage = "none"` stops new ones, and `/var/lib/systemd/coredump` was removed from the impermanence persistence list — while it was on that list, 94 compressed RAM images (browser, Steam, Discord, IDE) had accumulated on unencrypted storage.
-   - Primary memory compression uses in-RAM `zram` (`vm.page-cluster = 0`).
-
-2. **Hibernation Invariant**:
-   - Unencrypted hibernation is strictly disabled.
-   - Resume devices without full container encryption are rejected to prevent cold-boot disk extraction of decrypted memory dumps.
+- Swap is encrypted with a fresh random key every boot (`randomEncryption`). `security.mujo.storage.encryptedSwap` asserts at build time that every entry in `config.swapDevices` is encrypted and `boot.resumeDevice` is unset, so reintroducing plain swap fails the build.
+- Hibernation is therefore unsupported: a resume image cannot be read back under a key that no longer exists.
+- Core dumps: `systemd.coredump.settings.Coredump.Storage = "none"`, and `/var/lib/systemd/coredump` is not persisted.
+- zram is the first swap (`vm.swappiness = 150`, `vm.page-cluster = 0`); the partition is overflow only.
 
 ---
 
 ## 4. Btrfs Snapshot Discipline
 
-Snapshots of `/persist` (snapper, btrbk) capture whatever plaintext the subvolume holds, and keep it after the live file is deleted. Before turning snapshots on, run `mujo-inventory` and move what it finds into the keyring; a secret deleted later survives in every snapshot taken while it existed.
+Snapshots keep whatever a subvolume held, after the live file is deleted. Snapshots of the plain volume must not be turned on until `mujo-inventory` is clean; snapshots inside the LUKS2 volume inherit its encryption.

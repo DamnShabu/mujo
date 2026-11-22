@@ -40,6 +40,6 @@ To achieve strong security without exceeding the budget, Mujo employs specific a
 
 Before introducing new security policies or kernel mitigations, automated benchmarks must be recorded:
 1. **Boot Time**: Measured via `systemd-analyze` and `systemd-analyze blame` (target: < 6s to desktop).
-2. **App Launch Latency**: Measured for cold/warm launches of Firefox, Terminal, and the shell (DMS).
+2. **App Launch Latency**: Measured for cold/warm launches of Brave Origin, the terminal (kitty), and the shell (yami).
 3. **Graphics & Compute**: Measured via `glxgears` / `vkmark` / compute benchmarks.
 4. **I/O Throughput**: Measured via `fio` random read/write tests on `/persist` and `/run`.

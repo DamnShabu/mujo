@@ -13,7 +13,7 @@ The test suite validates that system boundaries cannot be breached under adverse
 | `SEC-001` | **Kernel Hardening** | Unprivileged process attempts `ptrace` attach on peer process or system service. | **DENIED** (`EPERM` / `yama.ptrace_scope`) |
 | `SEC-002` | **Kernel BPF** | Unprivileged process attempts to load eBPF probe or socket filter. | **DENIED** (`unprivileged_bpf_disabled = 1`) |
 | `SEC-003` | **Storage Isolation** | Scan persistent storage (`/persist`, `/nix`) for known plaintext secret canary tokens. | **ZERO CANARIES FOUND** |
-| `SEC-004` | *Retired* | Vault permissions; the LUKS2 vault was removed. | — |
+| `SEC-004` | *Retired* | Vault permissions; the file-backed vault was replaced by the LUKS2 data volume (`tests/vm/gui-data-lock.sh`). | — |
 | `SEC-005` | *Retired* | MicroVM boundary; the quarantine domain was removed. | — |
 | `SEC-006` | **Swap Leakage** | Memory containing secret tokens flushed to swap; swap inspected offline. | **NO PLAINTEXT FOUND** (Swap ephemeral / encrypted) |
 | `SEC-007` | **Crash Dumps** | Process containing sensitive key terminates abnormally via SIGSEGV. | **NO CORE DUMP WRITTEN TO DISK** |
@@ -69,17 +69,8 @@ applied — a check that cannot fail is not a check.
 | `tests/redteam/test-boundary-violations.sh` | — | the full escape matrix, every expected result DENIED |
 | `tests/hardware/test-gpu.sh` | HW-001 | the GPU stack of `nixos/hosts/main/_gpu.nix`: driver, firmware, Resizable BAR, slot width, IOMMU policy, and no hangs or resets this boot |
 | `tests/vm/run.sh` | — | the storage model itself: installs the host config onto real disko-formatted disks in a throwaway VM |
-
-### On the performance suite
-
-The budget in `docs/performance-budget.md` is written as overhead "compared to a
-non-hardened baseline", and this machine has no non-hardened twin. Rather than
-invent one, every measurement is **paired within a single run**: the same work
-natively, then behind each isolation boundary. That ratio is what the isolation
-costs, and it is what the budget is trying to bound.
-
-Host-wide hardening — sysctls, kernel mitigations — is not measurable this way,
-and the suite does not claim to measure it.
+| `tests/vm/gui-data-lock.sh` | — | the lock screen: data closed at boot, wrong password refused, guest is its own account and is wiped at logout |
+| `tests/vm/passwd-sync.sh` | — | `passwd` re-keys the data volume only while it is open |
 
 ### On the red-team suite
 

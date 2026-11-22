@@ -1,6 +1,6 @@
 # Mujo Threat Model & Security Invariants
 
-This document establishes the adversary profiles, security boundaries, fundamental invariants, and non-goals of the Mujo operating system.
+This document establishes the adversary profiles, security boundaries, invariants, and non-goals of Mujo.
 
 ---
 
@@ -8,43 +8,35 @@ This document establishes the adversary profiles, security boundaries, fundament
 
 | Adversary Level | Capabilities | Expected Defense |
 |---|---|---|
-| **A1: Casual Physical Attacker** | Temporary physical access to the device while powered off or locked (e.g., opportunistic theft, evil maid in hotel room). Can extract SSD or boot USB media. | **Weak today.** Swap is encrypted and the root is wiped every boot, but `/persist` is unencrypted, so anything persisted (§2 invariants 1 and 2) is readable from the removed SSD; only what sits in the login keyring is encrypted. The *boot chain* is not defended either: this host boots GRUB, `security.mujo.boot.secureBoot` is `false`, and GRUB's editor gives anyone at the keyboard `init=/bin/sh`. Full defense requires walking `docs/physical-security.md` §2a. |
-| **A2: Malicious / Untrusted Application** | Running malicious or compromised third-party application code (e.g., malware from web, compromised dependency). | **Not defended for native apps**: there is no sandbox runtime, so a native application runs on the host with the user's full access. Flatpaks run in their own bubblewrap sandbox with per-app overrides (`nixos/apps/flatpak.nix`). |
-| **A3: Compromised Sandboxed App** | Flatpak application compromised inside its sandbox. | **Flatpak containment**: bubblewrap namespaces and the app's filesystem allowlist. Whatever an override grants (e.g. Steam's `org.freedesktop.Flatpak` talk-name, a full escape) is reachable. |
-| **A4: Malicious Supply-Chain / Update** | Malicious payload introduced in application update. | **Not defended**: an update runs wherever the application ran before. Recovery is a NixOS generation rollback. |
-| **A5: Kernel / Ring-0 Exploitation** | Complete host kernel compromise while the session (and its unlocked keyring) is live. | **Non-Goal / Boundary**: Physical and memory isolation on commodity hardware cannot prevent full Ring 0 from accessing unlocked RAM keys. Mitigations (KASLR, SMAP, SMEP, Lockdown, BPF lockdown) maximize exploitation difficulty, and secrets exist in RAM for the absolute minimal window. |
+| **A1: Casual Physical Attacker** | Temporary physical access while powered off or locked (theft, evil maid). Can extract the SSD or boot USB media. | **Data: defended.** User data is LUKS2 with the login password and closed until the lock screen opens it; swap is random-keyed; `/` is tmpfs. **System: not defended** — the store and `/persist/system` are plain, so someone who can *write* to the SSD can change the programs that later read the password. **Boot chain:** lanzaboote signs every generation, but it is only a barrier once the firmware enforces and has a setup password (`docs/physical-security.md` §2a). |
+| **A2: Malicious / Untrusted Application** | Malicious or compromised third-party code. | **Not defended for native apps**: they run with the user's full access. Flatpaks run in bubblewrap with per-app overrides (`nixos/apps/flatpak.nix`). |
+| **A3: Compromised Sandboxed App** | Flatpak compromised inside its sandbox. | **Flatpak containment**: namespaces and the app's filesystem allowlist; `org.freedesktop.Flatpak` and `org.freedesktop.secrets` are denied where the manifest asked for them. Raw keyboard input is not reachable: the user is not in `input` and OpenRGB's rules no longer grant `uaccess` on input nodes. |
+| **A4: Malicious Supply-Chain / Update** | Malicious payload in an update. | **Not defended**: an update runs wherever the application ran before. yami (which handles the password) is pinned to a reviewed rev in `flake.nix`. Recovery is a generation rollback. |
+| **A5: Kernel / Ring-0 Exploitation** | Host kernel compromise while the session and keyring are unlocked. | **Non-goal**: commodity hardware cannot keep Ring 0 from unlocked RAM. Mitigations (KASLR, SMAP, SMEP, lockdown, BPF restrictions) raise the cost. |
 
 ---
 
-## 2. Fundamental Security Invariants
+## 2. Security Invariants
 
-Each invariant below is marked with what the shipped configuration actually
-enforces. **Enforced** means the running host holds the property with no switch
-to throw; **conditional** means the mechanism is built, wired and documented but
-sits behind a default-off switch, because turning it on either replaces the
-bootloader or changes every application launch at once. A conditional invariant
-is a design commitment, not a property you may currently rely on.
+**Enforced** means the running host holds the property; **partial** means part of it is manual or out of scope, as stated.
 
-1. **Storage Invariant (No Plaintext Secrets on Persistent Media)** — *not enforced*:
-   Sensitive plaintext (SSH keys, GPG keys, tokens, browser passwords, private documents) must not reside on unencrypted persistent storage (`/persist`, swap, or crash dumps). Swap and crash dumps hold; `/persist` does not, since the LUKS2 vault was removed. Secrets belong in the login keyring, and `mujo-inventory` reports what it finds outside it.
+1. **Storage Invariant (no plaintext secrets on persistent media)** — *enforced for user data*:
+   The home (keys, tokens, browser data, documents) lives on the LUKS2 data volume. Swap is random-keyed, crash dumps are off. What remains plain is `/persist/system` and `persistence.plain`; `mujo-inventory` reports secrets found there.
 
-2. **Offline Extraction Invariant** — *not enforced* (follows from 1):
-   Removing the physical storage drive and mounting it on an external system must reveal **zero** plaintext credentials, personal tokens, or private document contents.
+2. **Offline Extraction Invariant** — *enforced, follows from 1*:
+   Mounting the removed SSD elsewhere reveals no user data without the login password.
 
-3. **Boot Integrity Invariant** — *conditional on `security.mujo.boot.secureBoot`, which is `false` on this host*:
-   Any modification to the boot chain (UEFI firmware, bootloader, kernel, initrd) must be detected prior to execution via UEFI Secure Boot and TPM measurements, preventing bootloader hijacking or unauthorized OS substitution.
+3. **Boot Integrity Invariant** — *partial*:
+   Generations are signed (`security.mujo.boot.secureBoot = true`). Rejection of unsigned chains depends on firmware enforcement and a firmware password, a manual step (`docs/physical-security.md` §2a). Nothing is sealed to the TPM.
 
 4. **Ephemeral Host Root Invariant** — *enforced*:
-   The root filesystem `/` is a RAM-backed `tmpfs`. Unpersisted system state, temporary files, and runtime residues are destroyed on every reboot.
+   `/` is a RAM-backed `tmpfs`; unpersisted state is destroyed on every reboot.
 
-5. **Quarantine Invariant** — *retired* with the MicroVM quarantine domain.
+5. **Crash Dump & Memory Invariant** — *enforced*:
+   Core dumps are not stored (`Storage=none`); hibernation is impossible.
 
-6. **Graduation Invariant** — *retired* with the trust engine.
-
-7. **Atomic Rollback Invariant** — *retired* with the trust engine; system-wide rollback is a NixOS generation.
-
-8. **Crash Dump & Memory Invariant** — *enforced*:
-   Process memory dumps and core dumps for sensitive processes are disabled or restricted to prevent RAM secrets from landing in disk caches.
+6. **Guest Isolation Invariant** — *enforced*:
+   "Guest" is a separate account (uid 1001, no password, not wheel); the owner's data stays closed and the guest's home is wiped at logout.
 
 ---
 
@@ -53,30 +45,28 @@ is a design commitment, not a property you may currently rely on.
 ```
                            ┌───────────────────────────┐
                            │      PHYSICAL BOUNDARY    │
-                           │  UEFI + TPM 2.0 + Storage │
+                           │  UEFI + Secure Boot + SSD │
                            └─────────────┬─────────────┘
-                                         │
                                          ▼
                            ┌───────────────────────────┐
                            │     HOST HARDENING        │
-                           │  Kernel / Namespaces / PAM│
-                           └─────────────┬─────────────┘
-                                         │
-                           ┌─────────────▼─────────────┐
-                           │     PERSISTENT STATE      │
-                           │  (/persist) Impermanence  │
-                           │  allowlist; secret audit  │
+                           │  Kernel / PAM / polkit    │
                            └─────────────┬─────────────┘
                                          ▼
                            ┌───────────────────────────┐
-                           │   MUJO DESKTOP INTEGRATION│
-                           │       Niri / Wayland      │
+                           │  LOCK SCREEN (password)   │
+                           │  opens LUKS2 user data    │
+                           └─────────────┬─────────────┘
+                                         ▼
+                           ┌───────────────────────────┐
+                           │   DESKTOP (Niri / yami)   │
+                           │  native apps, Flatpaks    │
                            └───────────────────────────┘
 ```
 
 ---
 
-## 4. Explicit Non-Goals & Architectural Tradeoffs
+## 4. Explicit Non-Goals & Tradeoffs
 
-- **No Full-Disk Encryption**: FDE requires repartitioning the disk, and the file-backed LUKS2 vault that stood in for it was removed as unused. What remains is a wiped root, encrypted/ephemeral swap, the login keyring and — once invariant 3 is switched on — Secure Boot. The accepted tradeoff is that everything persisted outside the keyring is readable from the removed SSD.
-- **Hardware-Enforced Ring-0 Defense**: On commodity x86_64 hardware, an active kernel exploit while the keyring is unlocked in RAM cannot be prevented from inspecting physical memory. The goal is compromise containment before kernel-level escalation occurs.
+- **The system is not encrypted.** Only user data is; the store and system state are plain so the machine boots to a lock screen without a passphrase prompt. The cost is A1 write access to the system (see above).
+- **Hardware-enforced Ring-0 defense**: an active kernel exploit while the keyring is unlocked cannot be prevented from reading memory.

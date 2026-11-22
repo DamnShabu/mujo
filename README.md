@@ -1,6 +1,6 @@
 # mujō
 
-Personal NixOS flake for a single host, `main`: Intel CPU + AMD GPU, dual monitor, Niri on Wayland, btrfs with impermanence.
+Personal NixOS flake for a single host, `main`: Intel CPU + AMD GPU, dual monitor, Niri on Wayland, tmpfs root with impermanence; user data on a LUKS2 volume opened at the lock screen.
 
 ## Apply
 
@@ -49,6 +49,7 @@ The home is always `/home/user` (uid 1000); the login name comes from `nixos/cor
 
 | Path | What |
 |---|---|
-| **`AGENTS.md`** | **Source of truth** — commands, constraints, layout, module discovery, secrets |
+| **`AGENTS.md`** | **Source of truth** — commands, constraints, layout, module discovery |
+| `docs/` | Security, storage, privacy and performance specs |
 | `nixos/overrides/README.md` | Machine-local drop-in modules |
 | `flake.nix` | Entrypoint and module auto-discovery |

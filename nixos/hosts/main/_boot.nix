@@ -5,11 +5,8 @@
   pkgs,
   ...
 }: let
-  # Secure Boot is off by default because turning it on swaps the bootloader,
-  # which is the one change in this repo that can leave the machine unable to
-  # start. Flip security.mujo.boot.secureBoot to true only after working through
-  # docs/physical-security.md section 2a, which sequences key creation, an
-  # unenforced test boot, and firmware enrolment so each step is reversible.
+  # On here (below). Setting it false swaps back to GRUB, the rollback path;
+  # docs/physical-security.md section 2a has the firmware side.
   secureBoot = config.security.mujo.boot.secureBoot;
 in {
   imports = [inputs.lanzaboote.nixosModules.lanzaboote];
@@ -27,10 +24,9 @@ in {
   security.mujo.boot.secureBoot = true;
 
   boot = {
-    # GRUB: the current, known-good bootloader. Its weakness is real — the menu
-    # cannot be locked, so anyone at the keyboard can press "e", append
-    # init=/bin/sh and get root without a password. That is what Secure Boot
-    # below closes; until it is enabled, treat physical access as root access.
+    # GRUB: only the rollback loader now (secureBoot = false). Its menu cannot
+    # be locked: anyone at the keyboard can press "e", append init=/bin/sh and
+    # get root without a password, which is what lanzaboote below closes.
     loader.grub = {
       enable = lib.mkDefault (!secureBoot);
       efiSupport = true;

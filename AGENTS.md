@@ -2,7 +2,7 @@
 
 **This file is the source of truth for the repo.** The desktop shell is yami (`nixos/desktop/yami.nix`, github:Trendorin/yami), for now in place of DankMaterialShell (`nixos/desktop/dms.nix`, kept but not imported). Both are configured upstream-style, not code in this repo.
 
-Personal NixOS flake (flake-parts), one host `main`: Intel CPU (i9-14900K, `hardware.cpu.intel.updateMicrocode`) + AMD Radeon RX 9060 XT (16 GB, RDNA4, `amdgpu`; everything GPU is in `nixos/hosts/main/_gpu.nix`), dual monitor, Niri/Wayland, btrfs impermanence.
+Personal NixOS flake (flake-parts), one host `main`: Intel CPU (i9-14900K, `hardware.cpu.intel.updateMicrocode`) + AMD Radeon RX 9060 XT (16 GB, RDNA4, `amdgpu`; everything GPU is in `nixos/hosts/main/_gpu.nix`), dual monitor, Niri/Wayland, tmpfs root with btrfs `/persist` (impermanence).
 
 Correctness has three layers, and they check different things. `nix flake check`
 evaluates the flake *and* builds the host toplevel (via `checks.hostMain`), so an
@@ -47,8 +47,8 @@ nix shell nixpkgs#shellcheck -c shellcheck -S warning \
 - **`security.mujo.devices.dmaProtection` is deliberately off** because it acts during early device initialisation. Turn it on by itself (never together with a bootloader change), with a known-good generation still selectable in the boot menu. `dmaProtection = false` is enforced, not just left unset: `devices.nix` appends `intel_iommu=off efi=no_disable_early_pci_dma` last on the command line, so no other module (a hardening preset such as nix-mineral) can switch the IOMMU on behind it. That also overrules a firmware's own IOMMU opt-in (Thunderbolt "Kernel DMA Protection"); this board has none, but on one that does, turn `dmaProtection` on instead.
 - **The GPU is an RX 9060 XT (Navi 44, RDNA4), configured in `nixos/hosts/main/_gpu.nix`.** It asserts kernel ≥ 6.12 (the first with GFX 12 in amdgpu) and Mesa ≥ 25.0 at build time, so a kernel pin that would drop the card fails `nix flake check` instead of booting without GPU acceleration. Flatpak apps (Steam, Proton) render with their runtime's Mesa, not the host's; `nixos/apps/flatpak.nix` keeps Flathub updated weekly for that reason. Never add `page_poison=1` to the kernel parameters: the kernel lets it override `init_on_alloc`/`init_on_free` and switches both off (`nixos/security/kernel.nix`).
 - **Never hardcode the username or `/home/<name>`.** The login name (`config.preferences.user.name`, from tracked `nixos/core/username`) is interchangeable; the account is uid 1000 with fixed home `config.preferences.user.home` (`/home/user`). Build paths from `home`, never from `name`.
-- **Persist state explicitly.** The btrfs root is wiped on boot; only `/persist` survives. Each module declares its own `persistence.data.directories`, `persistence.cache.directories`, `persistence.directories`, or `persistence.files` entries.
-- **Read colors from `self.theme.base00..base0F`** (`modules/flake/theme.nix`) in Nix for anything that is themed chrome. DMS and matugen theme the rest from the wallpaper.
+- **Persist state explicitly.** `/` is tmpfs, gone on every boot; only `/persist` survives. Each module declares its own `persistence.data.directories`, `persistence.cache.directories`, `persistence.directories`, or `persistence.files` entries.
+- **Read colors from `self.theme.base00..base0F`** (`modules/flake/theme.nix`) in Nix for anything that is themed chrome.
 - **Home config is hjem** (`hjem.users."${user}".files/...`), not home-manager.
 - **Check `modules/flake/perSystem.nix` before assuming a package is upstream** — `cubi` and `monocraft-nerd` are built there.
 
@@ -59,8 +59,8 @@ nixos/
 ├── hosts/main/   configuration.nix -> nixosConfigurations.main + nixosModules.hostMain;
 │                 _boot.nix, _networking.nix, _hardware-and-services.nix, _gpu.nix, disko.nix
 ├── core/         base options, user, persistence, impermanence, nix daemon, hjem, ui-overrides
-├── desktop/      session, GTK, plymouth, notifications, auth prompts (soteria polkit agent, gcr pinentry), shell and wallpaper (DMS)
-├── security/     modular security architecture (baseline, kernel, boot, storage, network, users, devices, audit, privacy, mineral)
+├── desktop/      session, GTK, plymouth, notifications, auth prompts, shell (yami; dms.nix unimported), welcome wizard
+├── security/     modular security architecture (baseline, kernel, boot, storage, data-lock, network, users, devices, audit, privacy, mineral)
 ├── services/     system daemons (pipewire, mullvad)
 ├── apps/         per-app integrations (flatpak, brave-origin, claude-code, steam, …)
 └── overrides/    machine-local drop-ins — see nixos/overrides/README.md
@@ -120,7 +120,6 @@ Claude Code (`nixos/apps/claude-code.nix`) is the only agent installed:
 | Privacy & metadata model | `docs/privacy-model.md` |
 | Security test suite layout | `docs/security-tests.md` §4 |
 | Performance budget | `docs/performance-budget.md` |
-| Security tests specification | `docs/security-tests.md` |
 | Machine-local overrides | `nixos/overrides/README.md` |
 | Issues & specs (`gh` in `DamnShabu/mujo`) | `docs/agents/issue-tracker.md` |
 | Domain docs (`CONTEXT.md`, `docs/adr/`) | `docs/agents/domain.md` |
