@@ -32,6 +32,8 @@
       };
     };
 
-    persistence.data.directories = [".local/state/welcome"];
+    # plain: the "done" mark must be there before the data is unlocked, or
+    # the welcome opens on every boot.
+    persistence.plain.directories = [".local/state/welcome"];
   };
 }

@@ -60,67 +60,55 @@ This document establishes the physical attack protections, UEFI Secure Boot, TPM
 
 ## 2a. Secure Boot Enrolment Runbook
 
-The host moved from GRUB to lanzaboote. GRUB offers no way to lock its menu: anyone at
-the keyboard could press `e`, append `init=/bin/sh`, and get root without a password,
-which defeats every storage control below it. lanzaboote installs a signed EFI stub
-instead, and `boot.loader.systemd-boot.editor = false` removes the command-line prompt.
+The host boots through lanzaboote instead of GRUB. GRUB offers no way to lock its menu:
+anyone at the keyboard could press `e`, append `init=/bin/sh`, and get root without a
+password, which defeats every storage control below it. lanzaboote installs a signed EFI
+stub instead, and `boot.loader.systemd-boot.editor = false` removes the command-line prompt.
 
-Run these steps in order. **Do not enable Secure Boot in firmware before step 4** —
-enrolling keys while the firmware still trusts only Microsoft's certificates is what
-produces an unbootable machine.
+Everything on the Linux side is in the config (`nixos/hosts/main/_boot.nix`), the same on a
+fresh install as on this machine:
 
-1. **Create the signing keys.** They live in `/var/lib/sbctl`, which
-   `nixos/security/boot.nix` adds to the persistence list so they survive the root wipe.
-   The tooling is installed regardless of the switch below, so this step is safe on its own.
+- **Keys.** `generate-sb-keys.service` runs `sbctl create-keys` at boot whenever
+  `/var/lib/sbctl/keys` does not exist (persisted by `nixos/security/boot.nix`). Until then
+  lanzaboote installs unsigned (`allowUnsigned` follows `autoGenerateKeys`), so
+  `nixos-install` needs no keys.
+- **Enrolment.** `prepare-sb-auto-enroll.service` exports PK/KEK/db as `.auth` files to
+  `/boot/loader/keys/auto`, with Microsoft's certificates included (the RX 9060 XT's option ROM
+  is Microsoft-signed; without them there is no display), and re-signs everything on the ESP.
+  `loader.conf` carries `secure-boot-enroll force`, so systemd-boot enrolls those files by
+  itself on the first boot where the firmware is in Setup Mode.
 
-   ```bash
-   sudo sbctl create-keys
-   ```
+Check the Linux side after the first boot of the new generation:
 
-2. **Flip the switch and rebuild.** Set `security.mujo.boot.secureBoot = true` (in
-   `nixos/overrides/`, or directly on the host config), then rebuild. This is the step that
-   replaces GRUB, and lanzaboote signs each generation during activation.
+```bash
+systemctl status generate-sb-keys prepare-sb-auto-enroll   # both "active (exited)"
+ls /boot/loader/keys/auto                                  # PK.auth KEK.auth db.auth
+pkexec sbctl verify                                        # every EFI file signed
+```
 
-   ```bash
-   pkexec nixos-rebuild switch --flake /home/user/nixconf#main
-   ```
+What is left is firmware-only, and fits in one visit to firmware setup (ASUS TUF Z790): do 1
+and 2 together, save, and the next boot enrolls the keys; from the boot after that the
+firmware enforces.
 
-   If `/var/lib/sbctl` is empty the bootloader install step fails and leaves the
-   *existing* bootloader in place, so a missing key bundle cannot brick the machine.
-   Fix the keys and re-run.
-
-3. **Reboot and confirm the machine still starts** with Secure Boot still *off*. At this
-   point the boot chain is signed but nothing is enforcing the signatures yet. Verify:
-
-   ```bash
-   mujo-secureboot status     # expect: Secure Boot State: DISABLED (Setup / Inactive)
-   sudo sbctl verify          # every file under /boot should report as signed
-   ```
-
-4. **Put the firmware into Setup Mode** (clear the platform key; the exact menu name is
-   vendor-specific — often "Erase all Secure Boot Settings" or "Clear Keys"), then enrol:
-
-   ```bash
-   sudo sbctl enroll-keys --microsoft
-   ```
-
-   `--microsoft` retains Microsoft's certificates alongside ours. Drop it only if you are
-   certain no option ROM on this machine — GPU firmware in particular — needs them; without
-   them an AMD GPU that ships a Microsoft-signed option ROM may leave you with no display.
-
-5. **Enable Secure Boot in firmware, set a firmware setup password, and disable booting
-   from external media.** Secure Boot is worth little if an attacker can enter setup and
-   switch it off. Then confirm enforcement:
+1. **Setup Mode.** Boot → Secure Boot → Key Management → *Clear Secure Boot Keys*, save and
+   reboot. systemd-boot sees Setup Mode, enrolls the three keys and reboots.
+2. **Enforce.** Boot → Secure Boot → OS Type *Windows UEFI mode* (ASUS's name for "enforce");
+   set a firmware setup password; disable booting from USB/external media. Secure Boot is
+   worth little if an attacker can enter setup and switch it off. Confirm:
 
    ```bash
    mujo-secureboot status     # expect: Secure Boot State: ENABLED (Enforcing)
    ```
+3. **Nothing for the data or the keyring.** Neither is sealed to the TPM: the user data volume
+   is LUKS2 with the login password, opened from the lock screen, which unlocks the keyring
+   with the same password (`nixos/security/data-lock.nix`). `passwd` changes both, and only
+   while the data is open.
 
-**Rollback.** If the machine will not boot after step 5, enter firmware setup, disable
-Secure Boot, and boot normally — the signed stub loads fine without enforcement. The
-generation menu still lists previous generations, so a bad generation is recoverable the
-usual way. To go back to GRUB entirely, set `security.mujo.boot.secureBoot = false` and
-rebuild from a working generation or a NixOS installer chroot.
+**Rollback.** If the machine will not boot after step 2, enter firmware setup, set OS Type to
+*Other OS* (Secure Boot off), and boot normally — the signed stub loads fine without
+enforcement. The boot menu still lists previous generations, so a bad generation is
+recoverable the usual way. To go back to GRUB entirely, set `security.mujo.boot.secureBoot =
+false` and rebuild from a working generation or a NixOS installer chroot.
 
 ---
 
@@ -149,4 +137,4 @@ An attacker extracts the SSD, replaces or modifies the EFI bootloader or creates
 ### Defense Outcome
 1. **Secure Boot Enforces Signatures**: Firmware rejects the modified EFI executable.
 2. **TPM 2.0 PCR Validation**: Alterations to the partition table or bootloader fail PCR measurements, refusing automatic key release or flagging boot tampering.
-3. **No data-at-rest protection**: if an unauthorized OS boots, `/persist` is readable; only the login keyring stays encrypted.
+3. **User data is encrypted at rest**: `persistence.data`/`.cache` live on a LUKS2 volume that only the lock screen's password opens. What an unauthorized OS can read is the system: the store, flatpaks, `/persist/system`, and `persistence.plain` (the shell's look and the lock screen's wallpaper copy). The unencrypted store is also the weak point left: someone who can write to the SSD can change the programs that later read the password.

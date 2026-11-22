@@ -1,0 +1,67 @@
+--- a/shell/src/lock.rs	2026-11-21 19:22:19.790688873 +0100
++++ b/shell/src/lock.rs	2026-11-21 19:35:56.297999670 +0100
+@@ -54,6 +54,33 @@
+     ui.text_center(PX, R::new(fx, fy + 48, fw, 20), &status, sc);
+     ui.zone(R::new(0, 0, w, h), Act::Block, Cur::Default);
+     ui.zone(fr, Act::LockField, Cur::Text);
++    // mujo: data still encrypted — carry on as a guest, without it
++    if data_locked() && st.lock_status.is_empty() {
++        let g = crate::tf!("гость", "guest", "convidado");
++        let bw = 120;
++        ui.button(R::new((w - bw) / 2, fy + 84, bw, 30), &g, "user", crate::ui::Tone::Plain, false, true, Act::LockGuest);
++    }
++}
++
++/// mujo: данные (/persist) ещё зашифрованы. Пароль тогда идёт не в PAM, а помощнику
++/// $YAMI_DATA_UNLOCK на stdin: он открывает данные, код 0 — открыл
++fn data_helper() -> Option<std::ffi::OsString> {
++    std::env::var_os("YAMI_DATA_UNLOCK").filter(|h| !h.is_empty())
++}
++
++pub fn data_locked() -> bool {
++    data_helper().is_some() && std::path::Path::new("/run/mujo/data-locked").exists()
++}
++
++fn data_unlock(pass: &str) -> bool {
++    use std::io::Write;
++    use std::process::{Command, Stdio};
++    let Some(h) = data_helper() else { return false };
++    let Ok(mut c) = Command::new(h).stdin(Stdio::piped()).stdout(Stdio::null()).spawn() else { return false };
++    if let Some(mut i) = c.stdin.take() {
++        let _ = i.write_all(pass.as_bytes());
++    }
++    c.wait().map(|s| s.success()).unwrap_or(false)
+ }
+ 
+ /// метка «экран заперт» для других программ сеанса: yami-agents не подключает под ней чужие флешки.
+@@ -90,8 +117,9 @@
+                 }
+                 self.st.lock_status = "проверяю…".into();
+                 let tx = self.tx.clone();
++                let data = data_locked();
+                 std::thread::spawn(move || {
+-                    let ok = crate::pam::check(&pass);
++                    let ok = if data { data_unlock(&pass) } else { crate::pam::check(&pass) };
+                     yami_px::ui::wipe(&mut pass);
+                     let _ = tx.send(crate::app::Msg::Pam(ok));
+                 });
+--- a/shell/src/ui.rs	2026-11-21 19:22:19.791081037 +0100
++++ b/shell/src/ui.rs	2026-11-21 19:35:56.298046921 +0100
+@@ -179,6 +179,7 @@
+     DockTrash,
+     DockPin(String, i32),
+     LockField,
++    LockGuest,
+     Prof(String),
+     Disp(&'static str),
+     DispSel(usize),
+--- a/shell/src/click.rs	2026-11-21 19:22:19.790393734 +0100
++++ b/shell/src/click.rs	2026-11-21 19:35:56.298131787 +0100
+@@ -288,6 +288,7 @@
+             }
+             Act::EditDone => self.set_editing(false),
+             Act::LockField => {}
++            Act::LockGuest => self.on_pam(true),
+             Act::Prof(p) => self.prof_set(p),
+             Act::Disp(_) | Act::DispSel(_) | Act::DispDrag(_) => self.disp_click(&a),
+             _ => {}

@@ -16,8 +16,37 @@
 
     programs.yami = {
       enable = true;
-      # SDDM (thyx) with autologin stays the display manager.
-      loginScreen.enable = false;
+      # Its lock screen with a "data locked" mode (yami-data-unlock.patch):
+      # while /run/mujo/data-locked exists, the password goes to
+      # $YAMI_DATA_UNLOCK, which opens the encrypted data, and Tab continues
+      # as a guest without it. Otherwise it is yami's lock as before.
+      # Its login screen gets a guest button the same way
+      # (yami-greet-guest.patch; data-lock.nix hands out the pass).
+      package = inputs.yami.packages.${pkgs.stdenv.hostPlatform.system}.yami.override {
+        src = pkgs.applyPatches {
+          name = "yami-source";
+          src = inputs.yami;
+          patches = [./yami-data-unlock.patch];
+        };
+        modules =
+          lib.getAttrs ["yami-files" "yami-view" "yami-play" "yami-shot"] inputs.yami.inputs
+          // {
+            yami-greet = pkgs.applyPatches {
+              name = "yami-greet-source";
+              src = inputs.yami.inputs.yami-greet;
+              patches = [./yami-greet-guest.patch];
+            };
+          };
+      };
+      # The screen after a logout: greetd's default session, yami-greet in
+      # its own niri, the lock screen's face. Boot still autologins
+      # (initial_session, desktop.nix). Its look (palette, wallpaper,
+      # language, screens) is what this user's shell publishes into
+      # /var/lib/yami-greet/look.
+      loginScreen = {
+        enable = true;
+        user = config.preferences.user.name;
+      };
       # Its kitty would collide with our wrapped one (selfpkgs.terminal).
       apps = false;
     };
@@ -49,6 +78,9 @@
           for _ in $(seq 50); do ${shell} msg ping >/dev/null 2>&1 || exit 0; sleep 0.1; done
         '';
         ExecStart = "${shell} run";
+        # The shell publishes the login screen's look only when a setting
+        # changes; publish it at every start too, so it is never stale.
+        ExecStartPost = "-${shell} login sync";
         Restart = "on-failure";
         RestartSec = 1;
         # Apps the shell launches are its children, in this unit's cgroup.
@@ -83,6 +115,10 @@
       description = "re-register yami's polkit agent when polkitd restarts";
       partOf = ["graphical-session.target"];
       after = ["graphical-session.target"];
+      # With no agent running, --reload starts one, which inherits this
+      # unit's PATH: as with yami-shell, no fc-match means a password window
+      # with no text. Keep the session's.
+      environment.PATH = lib.mkForce null;
       serviceConfig = {
         ExecStart = pkgs.writeShellScript "yami-polkit-reregister" ''
           ${pkgs.glib}/bin/gdbus monitor --system --dest org.freedesktop.PolicyKit1 |
@@ -97,7 +133,13 @@
       };
     };
 
-    persistence.data.directories = [
+    # The login screen's look and its memory (last user). System state, as
+    # the login screen runs before anyone's data is open.
+    persistence.directories = ["/var/lib/yami-greet"];
+
+    # Unencrypted (persistence.plain): the lock screen that unlocks the data
+    # is this shell, and it should look like itself before the unlock too.
+    persistence.plain.directories = [
       ".config/yami"
       ".local/state/yami"
       ".local/share/yami"
@@ -108,7 +150,7 @@
       # yami-colors.conf, which kitty includes (modules/wrappers/kitty.nix):
       # yami writes it only on a theme change, not at start.
       ".config/kitty"
+      ".cache/yami"
     ];
-    persistence.cache.directories = [".cache/yami"];
   };
 }

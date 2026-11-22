@@ -60,8 +60,11 @@
         btrfs_vg = {
           type = "lvm_vg";
           lvs = {
+            # The system: the store, flatpaks, /persist (system state and
+            # persistence.plain). Readable from the removed SSD, holds no
+            # user data. LVM and btrfs both grow online if it fills.
             root = {
-              size = "100%FREE";
+              size = "512G";
               content = {
                 type = "btrfs";
                 extraArgs = ["-f"];
@@ -83,6 +86,28 @@
                     # zstd:1 is cheap and /nix is highly compressible.
                     mountOptions = ["subvol=nix" "noatime" "compress=zstd:1"];
                     mountpoint = "/nix";
+                  };
+                };
+              };
+            };
+            # The user's data (persistence.data/.cache), LUKS2 with the login
+            # password. Boot never opens it: the lock screen does
+            # (nixos/security/data-lock.nix), which also mounts the two
+            # subvolumes, so there are no mountpoints here. disko asks for the
+            # password when it formats.
+            data = {
+              size = "100%FREE";
+              content = {
+                type = "luks";
+                name = "data";
+                initrdUnlock = false;
+                settings.allowDiscards = true;
+                content = {
+                  type = "btrfs";
+                  extraArgs = ["-f"];
+                  subvolumes = {
+                    "/userdata" = {};
+                    "/usercache" = {};
                   };
                 };
               };
