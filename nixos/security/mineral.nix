@@ -45,6 +45,9 @@
         # and hardened usercopy stay; mineral's performance preset drops this too.
         settings.kernel.slab-debug = false;
       };
+      # The daemon stays; its ExecStartPre `--status` only prints a health
+      # report, and it held sysinit.target ~1s on every boot.
+      systemd.services.jitterentropy.serviceConfig.ExecStartPre = lib.mkForce [];
     };
   };
 }

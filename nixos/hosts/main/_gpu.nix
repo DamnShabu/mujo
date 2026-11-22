@@ -9,11 +9,12 @@
 #             kernel pin that is not.
 #   firmware  linux-firmware, via hardware.enableRedistributableFirmware in
 #             nixos/desktop/desktop.nix. Because amdgpu loads in stage 1, the
-#             initrd builder copies every blob the module declares — Navi 44's
-#             gc_12_0_0, psp_14_0_2, smu_14_0_2, dcn_4_0_1, sdma_7_0_0 and
-#             vcn_5_0_0 — into the initrd with it, so no firmware has to come
-#             from the root filesystem.
-#   userspace Mesa (radeonsi for GL, RADV for Vulkan, both 32- and 64-bit) via
+#             initrd builder copies every blob the module declares into the
+#             initrd with it — all ~660 amdgpu blobs (36 MB), of which Navi 44
+#             uses 15 (gc_12_0_0, psp_14_0_2, smu_14_0_2, dcn_4_0_1, sdma_7_0_0,
+#             vcn_5_0_0, ...) — so no firmware has to come from the root
+#             filesystem.
+#   userspace Mesa (radeonsi for GL, RADV for Vulkan, 64-bit only) via
 #             hardware.graphics in desktop.nix. Mesa 25.0 is the first release
 #             with complete gfx12 support in both drivers.
 #             Flatpak apps — Steam and every Proton game included — do not use

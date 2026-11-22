@@ -32,7 +32,7 @@ To achieve strong security without exceeding the budget, Mujo employs specific a
 ### 2.1 Host & Kernel Efficiency
 - **No Heavy Continuous Scanners**: Avoid signature-based real-time file scanners; enforce security through capability boundaries and isolated namespaces instead.
 - **Selective Sysctl Hardening**: Mitigations are targeted to high-risk attack surfaces (BPF, ptrace, user namespaces) without penalizing regular syscall paths.
-- **ZRAM + High Efficiency Cache**: Slab/inode caches reclaimed smoothly with `vm.vfs_cache_pressure = 150` and ZRAM page clustering.
+- **ZRAM + High Efficiency Cache**: Directory/inode caches kept over page cache with `vm.vfs_cache_pressure = 50` (62 GiB RAM), zram-first swap (`vm.swappiness = 150`, `vm.page-cluster = 0`).
 
 ---
 

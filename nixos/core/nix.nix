@@ -1,9 +1,9 @@
-{inputs, ...}: {
-  flake.nixosModules.nix = {pkgs, ...}: {
-    imports = [
-      inputs.nix-index-database.nixosModules.nix-index
-    ];
-    programs.nix-index-database.comma.enable = true;
+{...}: {
+  flake.nixosModules.nix = {
+    config,
+    pkgs,
+    ...
+  }: {
     nix.settings = {
       experimental-features = ["nix-command" "flakes"];
       # auto-optimise-store is set from the Settings JSON in
@@ -25,10 +25,16 @@
       };
     };
 
-    nix.gc = {
-      automatic = true;
-      dates = "weekly";
-      options = "--delete-older-than 14d";
+    # nh clean in place of nix.gc (nixpkgs warns if both run): it also drops
+    # stale gcroots, and --keep 5 matches GRUB's configurationLimit. Needs the
+    # persisted timer stamps (_hardware-and-services.nix) to ever catch up.
+    programs.nh = {
+      enable = true;
+      flake = "${config.preferences.user.home}/nixconf";
+      clean = {
+        enable = true;
+        extraArgs = "--keep-since 14d --keep 5";
+      };
     };
 
     programs.nix-ld.enable = true;
@@ -40,8 +46,6 @@
       nixd
       statix
       alejandra
-      manix
-      nix-inspect
       mcp-nixos
       diffutils
       git
