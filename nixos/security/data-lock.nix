@@ -199,6 +199,10 @@
       wantedBy = ["user@${toString uid}.service"];
       partOf = ["user@${toString uid}.service"];
       before = ["user@${toString uid}.service"];
+      # A switch stops changed units: that ran ExecStop, which killed the
+      # session and closed the data mid-rebuild. The new unit file still
+      # takes over (daemon-reload), so the next logout runs the new script.
+      restartIfChanged = false;
       path = [pkgs.cryptsetup pkgs.procps pkgs.util-linux pkgs.systemd];
       serviceConfig = {
         Type = "oneshot";
@@ -281,6 +285,8 @@
       partOf = ["user@1001.service"];
       # stops after it: units stop in reverse order
       before = ["user@1001.service"];
+      # as mujo-data-close: a switch must not run ExecStop
+      restartIfChanged = false;
       path = [pkgs.coreutils pkgs.findutils pkgs.procps];
       serviceConfig = {
         Type = "oneshot";
