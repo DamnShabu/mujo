@@ -121,31 +121,6 @@
   # `sudo` dropped there by anything running as this user would have been
   # the one asked for the password. Nothing installs there; it is not persisted.
 
-  # USB: what is plugged in at boot works as before (presentDevicePolicy);
-  # a device plugged in later must be one of these, or a plain USB stick.
-  # Anything else (a keystroke injector at the lock screen, a USB network
-  # adapter) stays blocked until `sudo usbguard allow-device <id>`
-  # (`usbguard list-devices -b` shows the blocked ones). To add one for good,
-  # copy its `usbguard list-devices` line here as an allow rule.
-  # ponytail: vendor:product ids, which a malicious device can copy; add
-  # `hash "..."` from `usbguard generate-policy` if that matters.
-  services.usbguard = {
-    enable = true;
-    presentDevicePolicy = "allow";
-    insertedDevicePolicy = "apply-policy";
-    implicitPolicyTarget = "block";
-    rules = ''
-      allow with-interface equals { 09:*:* }
-      allow with-interface equals { 08:*:* }
-      allow id 258a:010c
-      allow id 046d:c54d
-      allow id 3554:fa09
-      allow id 352f:0008
-      allow id 0b05:19af
-      allow id 18d1:2d04
-    '';
-  };
-
   # zram is configured once, in nixos/core/system-preferences.nix (the host-level
   # duplicate of these two lines was dead). The 16G disk swap partition in
   # disko.nix stays as overflow only; it is encrypted with a per-boot random
