@@ -108,7 +108,7 @@
           # (e.g. /var/lib/flatpak/exports/bin/dev.zed.Zed), so these
           # go through `flatpak run` rather than a bare spawn.
           "Mod+A".spawn = ["kitty" "-e" "claude"];
-          "Mod+B".spawn = "helium";
+          "Mod+B".spawn = "brave-origin";
           "Mod+T".spawn = ["flatpak" "run" "dev.zed.Zed"];
 
           # cross-boundary navigation (wraps across monitors/workspaces)
@@ -202,7 +202,7 @@
 
           # display / session
           "Mod+Shift+P"."power-off-monitors" = _: {};
-          "Mod+Shift+R".spawn-sh = "${lib.getExe pkgs.niri} msg action reload-config";
+          "Mod+Shift+R".spawn-sh = "${lib.getExe config.package} msg action reload-config";
           "Mod+Shift+Slash"."show-hotkey-overlay" = _: {};
         };
 
@@ -250,11 +250,16 @@
             clip-to-geometry = true;
           }
           {
+            # Steam games (Proton and native) and gamescope: VRR on, see outputs.
+            matches = [{app-id = "^steam_app_";} {app-id = "^gamescope$";}];
+            variable-refresh-rate = true;
+          }
+          {
             matches = [{app-id = "^kitty$";}];
             open-maximized = true;
           }
           {
-            matches = [{app-id = "(?i)helium";}];
+            matches = [{app-id = "(?i)brave";}];
             open-maximized = true;
           }
           {
@@ -329,6 +334,10 @@
                 };
               };
               scale = o.scale;
+              # Both panels support VRR. on-demand: only windows that ask for
+              # it (the game rule in window-rules) get it, so the desktop never
+              # flickers at the panel's VRR floor.
+              variable-refresh-rate = _: {props.on-demand = true;};
             }
             // (lib.optionalAttrs ((o.transform or "normal") != "normal") {transform = o.transform;})
             // (lib.optionalAttrs (! (o.enabled or true)) {off = _: {};})

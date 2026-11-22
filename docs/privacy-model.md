@@ -82,7 +82,7 @@ has no per-network stable MAC policy, so the wired NIC uses its factory address.
   way: the agent CLI this configuration installs (`nixos/apps/claude-code.nix`)
   reports usage to its vendor, and the repo does not suppress it. Treat agent use as attributable.
 
-- **Browser privacy tiers (§2.2).** Helium (`nixos/apps/helium.nix`) is the only
+- **Browser privacy tiers (§2.2).** Brave Origin (`nixos/apps/brave-origin.nix`) is the only
   browser; it runs unsandboxed and its profile is not declaratively managed. The
   everyday/anonymous profile split is not built.
 - **Per-process dump suppression (§4).** `PR_SET_DUMPABLE=0` on the

@@ -23,21 +23,6 @@
 
       packages.claude-code = unstable.claude-code;
 
-      packages.helium = inputs.helium.packages.${system}.default.overrideAttrs (old: {
-        buildInputs = (old.buildInputs or []) ++ [pkgs.libpulseaudio];
-        postFixup =
-          (old.postFixup or "")
-          + ''
-            patchelf --add-rpath ${pkgs.libpulseaudio}/lib $out/opt/helium/helium
-          '';
-        preFixup =
-          (old.preFixup or "")
-          + ''
-            gappsWrapperArgs+=(
-              --prefix LD_LIBRARY_PATH : "${pkgs.libpulseaudio}/lib"
-            )
-          '';
-      });
       # Cubi (CalaKuad1/Minecraft-Local-Server-GUI): desktop GUI that installs
       # and runs local Java servers (vanilla, Paper, Fabric, Forge, NeoForge).
       packages.cubi = let

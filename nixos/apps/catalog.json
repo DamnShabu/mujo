@@ -1,5 +1,5 @@
 {
-  "helium": {"name": "Helium", "icon": "helium", "category": "Browser", "included": true},
+  "brave-origin": {"name": "Brave Origin", "icon": "brave-origin", "category": "Browser", "included": true},
   "firefox": {"name": "Firefox", "icon": "firefox", "category": "Browser", "nix": "firefox", "persist": [".mozilla"], "defaults": {"firefox.desktop": ["browser"]}},
   "chromium": {"name": "Chromium", "icon": "chromium", "category": "Browser", "nix": "chromium", "persist": [".config/chromium"], "defaults": {"chromium-browser.desktop": ["browser"]}},
   "brave": {"name": "Brave", "icon": "brave-browser", "category": "Browser", "nix": "brave", "persist": [".config/BraveSoftware"], "defaults": {"brave-browser.desktop": ["browser"]}},
@@ -14,7 +14,7 @@
 
   "libreoffice": {"name": "LibreOffice", "icon": "libreoffice-startcenter", "category": "Office & notes", "nix": "libreoffice", "persist": [".config/libreoffice"], "defaults": {"writer.desktop": ["document"], "calc.desktop": ["spreadsheet"], "impress.desktop": ["presentation"]}},
   "onlyoffice": {"name": "ONLYOFFICE", "icon": "onlyoffice-desktopeditors", "category": "Office & notes", "nix": "onlyoffice-desktopeditors", "persist": [".config/onlyoffice", ".local/share/onlyoffice"], "defaults": {"onlyoffice-desktopeditors.desktop": ["document", "spreadsheet", "presentation"]}},
-  "obsidian": {"name": "Obsidian", "icon": "obsidian", "category": "Office & notes", "nix": "obsidian", "persist": [".config/obsidian"]},
+  "obsidian": {"name": "Obsidian", "icon": "md.obsidian.Obsidian", "category": "Office & notes", "flatpak": "md.obsidian.Obsidian"},
 
   "vesktop": {"name": "Vesktop", "icon": "dev.vencord.Vesktop", "category": "Chat & media", "included": true},
   "telegram": {"name": "Telegram", "icon": "org.telegram.desktop", "category": "Chat & media", "nix": "telegram-desktop", "persist": [".local/share/TelegramDesktop"]},

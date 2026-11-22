@@ -62,9 +62,9 @@
 
         echo ""
         echo "--- 2. Browser and keyring secrets ---"
-        audit_path "Helium saved logins" "$USER_DATA/.config/net.imput.helium" "" "SENSITIVE"
+        audit_path "Brave Origin saved logins" "$USER_DATA/.config/BraveSoftware" "" "SENSITIVE"
         audit_path "GNOME keyrings" "$USER_DATA/.local/share/keyrings" "" "PERSISTENT + ENCRYPTED"
-        audit_path "Browser cache (session tokens)" "$USER_CACHE/.cache/net.imput.helium" "" "SHOULD BE EPHEMERAL"
+        audit_path "Browser cache (session tokens)" "$USER_CACHE/.cache/BraveSoftware" "" "SHOULD BE EPHEMERAL"
 
         echo ""
         echo "--- 3. Developer and cloud credentials ---"
