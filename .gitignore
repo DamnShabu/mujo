@@ -18,3 +18,7 @@ graphify-out/
 .impeccable/
 .superpowers/
 .ruff_cache/
+# Obsidian notes (Flatpak Obsidian opens ~/nixconf/reports). Kept out of the
+# public repo: they include a penetration test of this host.
+reports/
+research_notes/

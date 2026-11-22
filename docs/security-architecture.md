@@ -1,6 +1,6 @@
 # Mujo Security Architecture
 
-Mujo turns a declarative NixOS desktop into a multi-layered security architecture with cooperating subsystems. This document details the system design, components, and information flow.
+Mujo is a declarative NixOS desktop hardened in layers. This document gives the system design, components, and information flow.
 
 ---
 
@@ -10,34 +10,32 @@ Mujo turns a declarative NixOS desktop into a multi-layered security architectur
                          ┌─────────────────────────────┐
                          │       PHYSICAL MACHINE      │
                          │    UEFI 2.7+ with TPM 2.0   │
-                         │     Secure Boot Enabled     │
+                         │   Secure Boot (lanzaboote)  │
                          └──────────────┬──────────────┘
                                         │
-                                 verified boot
+                                 signed boot
                                         │
                          ┌──────────────▼──────────────┐
                          │          MUJO HOST          │
                          │                             │
                          │  • Ephemeral tmpfs root     │
-                         │  • Hardened Linux Kernel    │
-                         │  • Strict Systemd Sandboxes │
-                         │  • Hardened Stateful F/W    │
+                         │  • Hardened Linux kernel    │
+                         │  • Plain /persist (system)  │
                          └──────────────┬──────────────┘
                                         │
+                              lock-screen password
+                                        │
                          ┌──────────────▼──────────────┐
-                         │      PERSISTENT STATE       │
-                         │         (/persist)          │
-                         │                             │
-                         │  • Impermanence             │
-                         │  • Explicit allow-list      │
-                         │  • Plaintext audit          │
+                         │      USER DATA (LUKS2)      │
+                         │  /persist/userdata, -cache  │
+                         │  login keyring unlocked too │
                          └──────────────┬──────────────┘
                                         │
                                 XDG Portals / IPC
                                         │
                          ┌──────────────▼──────────────┐
                          │     DESKTOP INTEGRATION     │
-                         │        Niri / Wayland       │
+                         │   Niri / Wayland, yami      │
                          │    XDG Desktop Portals      │
                          └─────────────────────────────┘
 ```
@@ -47,29 +45,29 @@ Mujo turns a declarative NixOS desktop into a multi-layered security architectur
 ## 2. Core Subsystems
 
 ### 2.1 Boot Chain & Host Integrity
-- **Verified Boot**: Bootloader entries and kernel artifacts are verified via Secure Boot.
-- **TPM Measurements**: PCR measurements ensure tamper detection during boot.
-- **Ephemeral Host Root**: Root filesystem is mounted on `tmpfs` (`size=25%`). System files and state vanish on reboot, wiping untracked modifications.
-- **Impermanence**: Only explicitly declared paths are persisted to `/persist` via bind mounts.
+- **Signed boot**: lanzaboote signs every generation with our own keys (`nixos/hosts/main/_boot.nix`); the firmware enforces it once §2a of `docs/physical-security.md` is done.
+- **Ephemeral root**: `/` is `tmpfs` (`size=25%`); untracked modifications vanish on reboot.
+- **Impermanence**: only explicitly declared paths are bind-mounted from `/persist`.
 
 ### 2.2 Storage
-- **Persistent state is unencrypted at rest.** Only `/persist` survives a reboot, and it is a plain btrfs subvolume; swap is the only encrypted volume (re-keyed every boot). There is no encrypted container: an earlier LUKS2 vault and the credential broker that read from it were removed as unused.
-- **Secrets therefore belong in the login keyring** (gnome-keyring, unlocked by the login password), not in plaintext files. `mujo-inventory` (Settings → Security → Plaintext Storage Audit) reports private keys, tokens and credentials it finds on `/persist`.
+- **The system is plain, user data is encrypted.** `persistence.data`/`.cache` live on the LUKS2 volume `btrfs_vg/data`, opened by the lock screen's password (`nixos/security/data-lock.nix`), which also unlocks the login keyring. Details: `docs/storage-model.md`.
+- **Guest**: the lock and login screens' "guest" starts a separate account (`guest`, uid 1001, no password, not wheel), whose home is wiped at logout. The owner's data stays closed.
 
 ### 2.3 Application Runtimes
-There is no sandbox runtime: every application runs on the host with the user's full access. Flatpaks keep their own bubblewrap sandbox, narrowed per app in `nixos/apps/flatpak.nix`.
+There is no sandbox runtime: native applications run with the user's full access. Flatpaks keep their bubblewrap sandbox, narrowed per app in `nixos/apps/flatpak.nix` (no `flatpak-spawn --host`, no keyring, no home where an app does not need it).
 
-### 2.4 Desktop Portals
-- Mediates system requests (file picking, notifications, camera/microphone, clipboard) between Flatpak applications and the host compositor (Niri).
-- Employs standard XDG Desktop Portals (`xdg-desktop-portal-gtk`, `xdg-desktop-portal-gnome`).
-- Mediates camera/mic hardware through portal permission prompts rather than raw `/dev/video*` binding.
+### 2.4 Privilege
+- `sudo` always asks: `nixos-rebuild` is root-equivalent, so there is no passwordless rule.
+- polkit requires admin auth for linger, loop setup, Flatpak system installs and Thunderbolt authorization (`nixos/desktop/desktop.nix`).
+
+### 2.5 Desktop Portals
+Standard XDG Desktop Portals (`xdg-desktop-portal-gtk`, `xdg-desktop-portal-gnome`) mediate file picking, screen capture and camera/microphone for Flatpaks.
 
 ---
 
-## 3. User Experience (Zero Overhead UX)
+## 3. User Experience
 
-To the user, security mechanisms are transparent:
-1. **Power On** → System boots securely.
-2. **Login** → Single password unlocks the user session and the login keyring.
-3. **Application Launch** → Native and Flatpak windows integrate seamlessly into Niri workspaces.
-4. **Updates** → Atomic NixOS generations; a bad one is rolled back from the boot menu.
+1. **Power On** → signed boot, autologin into a locked session.
+2. **Unlock** → one password opens the data volume, the session and the keyring.
+3. **Apps** → native and Flatpak windows share Niri workspaces.
+4. **Updates** → atomic NixOS generations; a bad one is rolled back from the boot menu.

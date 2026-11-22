@@ -39,17 +39,16 @@ This document establishes the physical attack protections, UEFI Secure Boot, TPM
 
 ## 2. Boot Hardening & Authentication
 
-1. **Secure Boot & Lanzaboote** — *wired up, currently disabled*:
-   - `security.mujo.boot.secureBoot` defaults to `false`, so the host boots via GRUB today. Everything below describes what enabling it buys, not what is presently enforced.
-   - Once enabled, NixOS generations are signed by Lanzaboote with user-controlled Secure Boot keys (PK, KEK, db), and unsigned external kernels or modified initrds are rejected by firmware.
-   - **While it is off, physical access is root access**: GRUB's menu cannot be locked, so an attacker at the keyboard presses `e`, appends `init=/bin/sh`, and gets a root shell without a password. The storage controls still hold — the vault stays encrypted and swap is random-keyed — but the boot chain itself is not a barrier.
+1. **Secure Boot & Lanzaboote** — *on* (`security.mujo.boot.secureBoot = true` in `nixos/hosts/main/_boot.nix`):
+   - Every generation is signed by lanzaboote with our own keys (PK, KEK, db). Whether the firmware *rejects* unsigned chains is the manual step in §2a.
+   - Until the firmware enforces and has a setup password, physical access can switch Secure Boot off. The data volume stays encrypted either way.
 
-2. **Bootloader Configuration Lockout** — *takes effect with Secure Boot*:
-   - Kernel command-line editing at the boot prompt is disabled (`editor = false`). This is a systemd-boot setting, so it does nothing while GRUB is the active loader; GRUB has no equivalent.
-   - Timeout is minimized (1 second) to prevent opportunistic modification during unattended boots.
+2. **Bootloader Configuration Lockout**:
+   - Kernel command-line editing at the boot prompt is disabled (`boot.loader.systemd-boot.editor = false`), so nobody at the keyboard can append `init=/bin/sh`.
+   - No menu by default (`loader.timeout = 0`); hold Space during boot to pick another generation.
 
 3. **Recovery Authentication**:
-   - `systemd.enableEmergencyMode = false`: a failed mount reboots rather than dropping to a shell, so there is no emergency console to authenticate against in the first place.
+   - Emergency mode stays enabled (`systemd.enableEmergencyMode = true`), and its console asks for the root password via `sulogin`.
    - `SYSTEMD_SULOGIN_FORCE` must never be set. It is not an authentication switch — it instructs `systemd-sulogin-shell` to open a root shell *without* prompting, and an earlier revision of `nixos/security/boot.nix` set it while believing the opposite. `tests/security/test-kernel-hardening.sh` fails if it reappears.
 
 4. **Firmware Security Guidelines**:
@@ -62,7 +61,7 @@ This document establishes the physical attack protections, UEFI Secure Boot, TPM
 
 The host boots through lanzaboote instead of GRUB. GRUB offers no way to lock its menu:
 anyone at the keyboard could press `e`, append `init=/bin/sh`, and get root without a
-password, which defeats every storage control below it. lanzaboote installs a signed EFI
+password. lanzaboote installs a signed EFI
 stub instead, and `boot.loader.systemd-boot.editor = false` removes the command-line prompt.
 
 Everything on the Linux side is in the config (`nixos/hosts/main/_boot.nix`), the same on a
@@ -123,7 +122,8 @@ An adversary physically removes the Mujo NVMe/SSD drive and connects it to an ex
 |---|---|---|
 | **ESP Partition (`/boot`)** | Public signed kernel, initrd, EFI binaries | **Protected**: No confidential information stored. |
 | **Btrfs `/nix` Subvolume** | Public Nix store packages and derivations | **Protected**: Public binaries only. |
-| **Btrfs `/persist` Subvolume** | Declarative system configs, non-sensitive state | **Unprotected**: plain btrfs, readable from the removed SSD. Holds no secrets only if `mujo-inventory` is clean; it currently reports the user's `~/.ssh` private key. |
+| **Btrfs `/persist` Subvolume** | System state (`/persist/system`) and `persistence.plain` | **Unprotected**: plain btrfs, readable from the removed SSD. Holds no secrets as long as `mujo-inventory` is clean. |
+| **LUKS2 `data` Volume** | Home: `persistence.data`, `persistence.cache` | **Protected**: LUKS2 with the login password, never opened at boot (`nixos/security/data-lock.nix`). |
 | **Swap Partition** | Ephemeral random-keyed ciphertext | **Protected**: re-keyed at every boot (`randomEncryption` in `nixos/hosts/main/disko.nix`), so pages are unrecoverable after power-off. Hibernation is unavailable as a direct consequence — there is no stable key to resume under. |
 | **Root Filesystem (`/`)** | Non-existent (tmpfs in RAM) | **Protected**: Destroyed on power loss. |
 
