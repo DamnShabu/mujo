@@ -56,8 +56,6 @@
       ".cache/gh"
 
       ".local/share/applications"
-      ".config/quickshell"
-      ".local/state/quickshell"
       ".agents"
       # Every Flatpak's data. Per-app entries under it only stack a second
       # bind mount of the same directory; a cache dir sent to usercache is fine.

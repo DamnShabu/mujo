@@ -58,12 +58,6 @@
       inputs.flake-parts.follows = "flake-parts";
     };
 
-    # DankMaterialShell (now Dux Shell), pinned to a release: nixpkgs lags.
-    # nixos/desktop/dms.nix.
-    dms = {
-      url = "github:AvengeMedia/DankMaterialShell/v2.0.0";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     # yami, the shell for now (nixos/desktop/yami.nix). Pinned to a rev: a
     # young single-maintainer repo that supplies the lock screen (it gets the
     # data's password), the greeter, the polkit agent and a NixOS module, so

@@ -25,7 +25,7 @@ def valid_username(name):
 
 def set_face(src, home):
     # ~/.face is a symlink into /persist (impermanence); write through it.
-    # SDDM reads .face.icon, DMS .face, and they are separate files.
+    # .face and .face.icon are separate files; readers differ.
     data = Path(src).read_bytes()
     for name in (".face", ".face.icon"):
         with open(Path(home) / name, "wb") as o:
