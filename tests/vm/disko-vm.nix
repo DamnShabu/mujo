@@ -25,20 +25,30 @@ in {
   # enough btrfs for /persist. qcow2 is sparse, so this does not cost 40 GB.
   disko.devices.disk.main.imageSize = lib.mkForce "40G";
   disko.memSize = 6144;
+  # The system LV is 512G on the real disk; the data LV takes the rest.
+  disko.devices.lvm_vg.btrfs_vg.lvs.root.size = lib.mkForce "16G";
+  # disko would ask for the data volume's password while it builds the image;
+  # here it is "secretsecret", which the lock screen then opens it with.
+  disko.devices.lvm_vg.btrfs_vg.lvs.data.content.settings.keyFile = "${pkgs.writeText "data.key" "secretsecret"}";
 
   # disko's image builder hands vmTools an aggregated module tree as `kernel`,
   # and current nixpkgs refuses that unless `kernelImage` names the bootable
-  # file inside it. Scoped to the image builder so the system being installed is
-  # not rebuilt against a patched nixpkgs.
-  disko.imageBuilder.pkgs = pkgs.extend (_final: prev: {
-    vmTools = prev.vmTools.override {kernelImage = "bzImage";};
-  });
+  # file inside it. The tree no longer holds the image either, so the path
+  # steps out of it to the kernel itself (qemu gets <tree>/../<kernel>/bzImage).
+  # Scoped to the image builder so the system being installed is not rebuilt
+  # against a patched nixpkgs.
+  disko.imageBuilder.pkgs = let
+    inherit (config.disko.imageBuilder.kernelPackages) kernel;
+  in
+    pkgs.extend (_final: prev: {
+      vmTools = prev.vmTools.override {kernelImage = "../${baseNameOf "${kernel}"}/${kernel.target}";};
+    });
 
   # Merged into the VM variant only, never into the base configuration.
   disko.tests.extraConfig = {
     # Flip to true for a QEMU window with the real Niri/DMS session
     # instead of a serial console in this terminal.
-    virtualisation.graphics = false;
+    virtualisation.graphics = lib.mkDefault false;
 
     # qemu-vm rebuilds fileSystems from virtualisation.fileSystems and drops
     # neededForBoot on /persist, so the initrd activation created every
@@ -54,9 +64,10 @@ in {
     # formatted disk does not have. This override exists only inside this VM --
     # the real machine's credentials are never touched.
     users.users.root.password = lib.mkForce "vmtest";
+    # The same as the data volume's: one password opens both, as on the host.
     users.users.${me} = {
       hashedPasswordFile = lib.mkForce null;
-      password = lib.mkForce "vmtest";
+      password = lib.mkForce "secretsecret";
     };
     services.getty.autologinUser = lib.mkForce "root";
 

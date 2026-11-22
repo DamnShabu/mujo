@@ -1,10 +1,7 @@
-{
-  inputs,
-  self,
-  ...
-}: {
+{self, ...}: {
   flake.nixosModules.desktop = {
     pkgs,
+    lib,
     config,
     ...
   }: let
@@ -13,8 +10,28 @@
     imports = [
       self.nixosModules.gtk
       self.nixosModules.pipewire
-      inputs.thyx.nixosModules.default
     ];
+
+    # Read every installed program into the page cache at boot, so even the
+    # first launch after a boot comes from RAM, not the SSD. ~25 GiB (system
+    # closure 12, flatpaks 13) of 62: the kernel frees it first when anything
+    # needs the memory. Type=exec and after graphical.target: boot never
+    # waits on it, and the greeter and session come up first.
+    systemd.services.warm-page-cache = {
+      description = "read installed programs into the page cache";
+      wantedBy = ["graphical.target"];
+      after = ["graphical.target"];
+      serviceConfig = {
+        Type = "exec";
+        Nice = 19;
+        IOSchedulingClass = "idle";
+        ExecStart = pkgs.writeShellScript "warm-page-cache" ''
+          ${config.nix.package}/bin/nix-store -qR /run/current-system |
+            ${pkgs.findutils}/bin/xargs ${pkgs.vmtouch}/bin/vmtouch -tq
+          ${pkgs.vmtouch}/bin/vmtouch -tq /var/lib/flatpak
+        '';
+      };
+    };
 
     # ── niri Wayland compositor ───────────────────────────────────────────────
     # This wires:
@@ -23,19 +40,20 @@
     #   - xdg-desktop-portal + recommended portals,
     #   - services.graphical-desktop.enable → graphical-session.target in the
     #     user systemd instance (so user services can declare their dependencies).
-    # ── display manager : SDDM ─────────────────────────────────────────────────
-    services.xserver.enable = true;
-
-    services.displayManager.sddm = {
+    # ── display manager : greetd ───────────────────────────────────────────────
+    # Autologin straight into niri. SDDM started a whole Xorg server (~1.1s of
+    # boot) only to log in to a Wayland session. initial_session runs once per
+    # boot; after a logout, yami's login screen asks for the password
+    # (default_session, set by programs.yami.loginScreen in yami.nix).
+    services.greetd = {
       enable = true;
-      thyx.enable = true;
+      settings = {
+        initial_session = {
+          command = "niri-session";
+          user = config.preferences.user.name;
+        };
+      };
     };
-
-    services.displayManager.autoLogin = {
-      enable = true;
-      user = config.preferences.user.name;
-    };
-    services.displayManager.defaultSession = "niri";
 
     # A running niri keeps the config path it was started with (NIRI_CONFIG,
     # a store path), so a switch never reaches it. niri.service's ExecReload
@@ -46,8 +64,6 @@
         ${pkgs.systemd}/bin/systemctl --user reload niri.service || true
       fi
     '';
-
-    systemd.services.display-manager.environment.QML_IMPORT_PATH = "${pkgs.qt6.qt5compat}/lib/qt-6/qml";
 
     services.displayManager.enable = true;
 
@@ -65,11 +81,16 @@
     # soteria answers polkit (pkexec); gpg-agent asks through gcr's dialog.
     security.soteria.enable = true;
     # wantedBy alone does not restart it when a switch happens mid-session.
-    systemd.user.targets.graphical-session.upholds = ["polkit-soteria.service"];
+    systemd.user.targets.graphical-session.upholds =
+      lib.optional config.security.soteria.enable "polkit-soteria.service";
     programs.gnupg.agent = {
       enable = true;
       pinentryPackage = pkgs.pinentry-gnome3;
     };
+
+    # Autologin types no password, so PAM can't unlock the login keyring.
+    # It lives in the encrypted data, so the lock screen's unlock, which has
+    # the password, unlocks it too (nixos/security/data-lock.nix).
 
     # ── packages ──────────────────────────────────────────────────────────────
     environment.systemPackages = [
@@ -90,7 +111,10 @@
     fonts.packages = with pkgs; [
       selfpkgs.monocraft-nerd
       fira-code
-      nerd-fonts.jetbrains-mono
+      # Plain JetBrains Mono plus the Nerd glyphs on their own (fontconfig falls
+      # back to them for icons), not the 228 MiB pre-patched Nerd family.
+      jetbrains-mono
+      nerd-fonts.symbols-only
       ubuntu-sans
       cm_unicode
       corefonts
@@ -138,7 +162,9 @@
       bluetooth.enable = false;
       graphics = {
         enable = true;
-        enable32Bit = true;
+        # No 32-bit GL on the host (-820 MiB): Steam is a Flatpak and brings
+        # its own (Flathub GL32). Turn back on for a native 32-bit program.
+        enable32Bit = false;
       };
     };
   };

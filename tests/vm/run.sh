@@ -5,7 +5,8 @@
 #
 # The disk image is a temporary qcow2 overlay that disko-vm deletes on exit, so
 # every run starts from a freshly formatted disk and nothing you do inside the
-# VM survives. Log in is automatic as root; the user's password is "vmtest".
+# VM survives. Log in is automatic as root ("vmtest"); the user's password, and
+# the data volume's, is "secretsecret".
 # `poweroff` shuts it down; Ctrl-a x kills qemu if it stops responding.
 set -euo pipefail
 

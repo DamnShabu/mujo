@@ -44,6 +44,8 @@
             files = cfg.cache.files;
           };
 
+          "/persist/userplain".users."${cfg.user}".directories = cfg.plain.directories;
+
           "/persist/system" = {
             hideMounts = true;
             directories =

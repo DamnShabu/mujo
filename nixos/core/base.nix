@@ -94,6 +94,14 @@
           type = lib.types.listOf (lib.types.either lib.types.str lib.types.anything);
           default = [];
         };
+
+        # data and cache live on the encrypted volume and appear only once the
+        # lock screen unlocks it (nixos/security/data-lock.nix). plain is the
+        # little the session needs before that, unencrypted: the shell's look.
+        plain.directories = lib.mkOption {
+          type = lib.types.listOf (lib.types.either lib.types.str lib.types.anything);
+          default = [];
+        };
       };
     };
   };

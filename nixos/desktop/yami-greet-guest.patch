@@ -1,0 +1,57 @@
+--- a/src/draw.rs	2026-11-21 20:00:01.665565104 +0100
++++ b/src/draw.rs	2026-11-21 20:00:01.680386617 +0100
+@@ -23,6 +23,7 @@
+     Sleep,
+     Reboot,
+     PowerOff,
++    Guest,
+ }
+ 
+ impl Action for Act {
+@@ -256,4 +257,15 @@
+         ("enter — войти".to_string(), t.text_faint)
+     };
+     ui.text_center(font::PX, R::new(fx - 60, fy + 48, fw + 120, 20), &status, sc);
++    // mujo: the user data is still encrypted — come in as a guest, without it
++    if g.phase == Phase::Pass && guest_offered() {
++        let l = crate::tf!("гость", "guest", "convidado");
++        let bw = 120;
++        ui.button(R::new((w - bw) / 2, fy + 84, bw, 30), &l, "user", Tone::Plain, false, true, Act::Guest);
++    }
++}
++
++/// mujo: the data volume is closed (/run/mujo/data-locked), so a guest session is offered
++pub fn guest_offered() -> bool {
++    std::path::Path::new("/run/mujo/data-locked").exists()
+ }
+--- a/src/app.rs	2026-11-21 20:00:01.665463638 +0100
++++ b/src/app.rs	2026-11-21 20:00:01.680492495 +0100
+@@ -496,6 +496,28 @@
+                 let n = g.sessions.len();
+                 g.session = if back { (g.session + n - 1) % n } else { (g.session + 1) % n };
+             }
++            // mujo: root hands out a one-time guest pass (only while the data is closed); greetd's
++            // PAM takes it in place of the password, so the login asks nothing
++            Act::Guest if g.phase == Phase::Pass && crate::draw::guest_offered() => {
++                let ok = g.demo || {
++                    use std::io::Read;
++                    let mut r = String::new();
++                    std::os::unix::net::UnixStream::connect("/run/mujo-guest.sock").and_then(|mut s| s.read_to_string(&mut r)).is_ok() && r.trim() == "ok"
++                };
++                if ok {
++                    let (cmd, env) = match g.sessions.get(g.session) {
++                        Some(s) => (s.cmd.clone(), s.env()),
++                        None => (vec!["niri-session".to_string()], vec!["XDG_SESSION_TYPE=wayland".to_string()]),
++                    };
++                    let user = g.user_name();
++                    g.field.wipe();
++                    g.status.clear();
++                    g.phase = Phase::Busy;
++                    let _ = self.ask.send(Ask::Login { user, pass: None, cmd, env });
++                } else {
++                    g.status = crate::tf!("гость сейчас недоступен", "guest is not available now", "convidado indisponível agora");
++                }
++            }
+             Act::Layout => {
+                 std::thread::spawn(crate::niri::next_layout);
+             }
