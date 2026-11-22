@@ -21,8 +21,8 @@
           echo ""
           echo "Commands:"
           echo "  status       - Show UEFI Secure Boot and TPM 2.0 status"
-          echo "  setup-keys   - Generate custom Mujo Secure Boot PK/KEK/db keys"
-          echo "  enroll       - Enroll generated keys into UEFI firmware (Setup Mode)"
+          echo "  setup-keys   - Generate keys by hand (normally generate-sb-keys does it)"
+          echo "  enroll       - Enroll keys by hand (normally systemd-boot does it in Setup Mode)"
           echo "  verify       - Check every file in the ESP is signed by our keys"
           echo "  verify-tpm   - Inspect TPM 2.0 PCR measurements"
           exit 1
@@ -76,9 +76,8 @@
           sbctl create-keys
           chmod 700 "$KEY_DIR"
           echo ""
-          echo "Keys created. Next: rebuild so lanzaboote signs this generation,"
-          echo "reboot to confirm the machine still starts, then put the firmware"
-          echo "into Setup Mode and run 'mujo-secureboot enroll'."
+          echo "Keys created. Rebuild so lanzaboote signs this generation; the"
+          echo "firmware enrolls them on the next boot in Setup Mode."
           echo "Full runbook: docs/physical-security.md section 2a."
         }
 

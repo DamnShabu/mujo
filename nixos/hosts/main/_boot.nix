@@ -14,6 +14,18 @@
 in {
   imports = [inputs.lanzaboote.nixosModules.lanzaboote];
 
+  # Both write into persisted bind mounts; on the empty tmpfs under them the
+  # keys would vanish at the next boot.
+  systemd.services = lib.mkIf secureBoot {
+    generate-sb-keys.unitConfig.RequiresMountsFor = ["/var/lib/sbctl"];
+    prepare-sb-auto-enroll.unitConfig.RequiresMountsFor = ["/var/lib/sbctl" "/boot"];
+  };
+
+  # lanzaboote in place of GRUB; keys are generated and enrolled by the config
+  # (boot.lanzaboote below). Firmware enforcement is the only manual part:
+  # docs/physical-security.md section 2a.
+  security.mujo.boot.secureBoot = true;
+
   boot = {
     # GRUB: the current, known-good bootloader. Its weakness is real — the menu
     # cannot be locked, so anyone at the keyboard can press "e", append
@@ -87,6 +99,17 @@ in {
     lanzaboote = {
       enable = secureBoot;
       pkiBundle = "/var/lib/sbctl";
+      # No manual key steps, on a fresh install or here. With no keys yet,
+      # generate-sb-keys creates them at first boot (allowUnsigned follows this,
+      # so the install itself does not need them). prepare-sb-auto-enroll then
+      # writes PK/KEK/db .auth files to /boot/loader/keys/auto and re-signs the
+      # ESP; systemd-boot enrolls them by itself on any boot where the firmware
+      # is in Setup Mode. Microsoft's keys stay in (includeMicrosoftKeys is the
+      # default): the RX 9060 XT's option ROM is Microsoft-signed, and without
+      # them there is no display. What is left is firmware-only: docs/
+      # physical-security.md section 2a.
+      autoGenerateKeys.enable = true;
+      autoEnrollKeys.enable = true;
     };
 
     # lanzaboote takes systemd-boot's place; both cannot install at once. It
@@ -103,17 +126,21 @@ in {
     # systemd-modules-load failed on it every boot and the system came up
     # "degraded". If a virtual camera is ever needed again, use
     # programs.obs-studio.enableVirtualCamera, which ships the module with it.
-    kernelModules = ["coretemp" "cpuid"];
+    # nct6775: the board's Super-I/O (NCT6798D) fans and sensors. It has no
+    # modalias, so nothing autoloads it; without it CoolerControl sees no
+    # motherboard fans. This board isn't in the driver's ASUS WMI list, so it
+    # uses direct port I/O: if `journalctl -k` shows an ACPI resource conflict,
+    # it needs acpi_enforce_resources=lax.
+    kernelModules = ["coretemp" "cpuid" "nct6775"];
 
-    binfmt.emulatedSystems = ["aarch64-linux"];
-
-    # The GRUB menu was 5.45s of every boot — the second-largest stage after
-    # firmware. 1s still leaves a window to hit a key and pick a generation.
-    loader.timeout = 1;
+    # No menu: boot the default at once (~1s per boot). Hold Space during boot,
+    # or `systemctl reboot --boot-loader-menu=10`, to pick another generation.
+    loader.timeout = 0;
 
     kernel.sysctl = {
-      # Reclaim slab/inode caches more eagerly without hurting NVMe I/O performance
-      "vm.vfs_cache_pressure" = 150;
+      # Keep directory/inode caches over page cache: with 62 GiB a file lookup
+      # (every program launch does thousands) should not go back to the disk.
+      "vm.vfs_cache_pressure" = 50;
 
       # Flush dirty write buffers sooner to keep active page cache lean
       "vm.dirty_background_ratio" = 5;
@@ -124,6 +151,10 @@ in {
 
       # Single-page cluster for compressed ZRAM swap
       "vm.page-cluster" = 0;
+
+      # zram is the first swap (disk swap is overflow only): swapping to
+      # compressed RAM is cheaper than dropping page cache (ArchWiki zram).
+      "vm.swappiness" = 150;
     };
   };
 }
