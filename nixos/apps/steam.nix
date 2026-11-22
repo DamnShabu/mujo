@@ -2,6 +2,7 @@
   flake.nixosModules.steam = {
     config,
     lib,
+    pkgs,
     ...
   }: let
     user = config.preferences.user.name;
@@ -15,13 +16,25 @@
       "org.freedesktop.Platform.VulkanLayer.MangoHud//26.08"
     ];
 
-    # Lets launch options escape to the host with `flatpak-spawn --host`;
-    # WFHelper has to run there (see gaming.nix). This is a full sandbox
-    # escape for Steam. Warframe's launch options:
-    #   flatpak-spawn --host /run/current-system/sw/bin/wfhelper & %command%
-    services.flatpak.overrides."com.valvesoftware.Steam".Context.talk-names = ["org.freedesktop.Flatpak"];
+    # No org.freedesktop.Flatpak bus access (`flatpak-spawn --host`, a full
+    # sandbox escape). The Context.talk-names line that tried to grant it was
+    # never applied (bus names belong under "Session Bus Policy"), so the
+    # Warframe launch option `flatpak-spawn --host wfhelper` never worked
+    # either: start wfhelper on the host yourself.
 
-    hardware.steam-hardware.enable = true;
+    # hardware.steam-hardware's rules minus /dev/uinput: that one gave the
+    # seat user (every Flatpak with devices=all) a virtual keyboard to type
+    # into the session. It is a static node, so a later TAG-= cannot undo it.
+    # Costs Steam Input's virtual devices (controller to keyboard/mouse);
+    # controllers themselves (hidraw, input) still work.
+    services.udev.packages = [
+      (pkgs.runCommand "steam-devices-udev-rules-no-uinput" {} ''
+        mkdir -p $out/lib/udev/rules.d
+        for f in ${pkgs.steam-devices-udev-rules}/lib/udev/rules.d/*.rules; do
+          grep -v 'KERNEL=="uinput"' "$f" > $out/lib/udev/rules.d/$(basename "$f")
+        done
+      '')
+    ];
 
     # Flatpak isolates Steam into ~/.var/app/com.valvesoftware.Steam/.steam.
     # Host tools using the Steamworks SDK

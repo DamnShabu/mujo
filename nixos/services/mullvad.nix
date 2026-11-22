@@ -8,6 +8,14 @@
     # { country = "xx"; } entry per location.
     mullvadFragment = pkgs.writeText "mullvad-settings-fragment.json" (builtins.toJSON {
       auto_connect = true;
+      # Kill switch: no traffic outside the tunnel, even while disconnected
+      # or with the daemon stopped. Re-asserted here so a GUI toggle, a reset
+      # or any process on the 0766 management socket cannot leave it off
+      # past the next daemon start.
+      lockdown_mode = true;
+      # LAN sharing stays on, declared: KDE Connect, Moonlight and LAN
+      # Minecraft need it. false closes ports 1714-1764/25565 to the LAN.
+      allow_lan = true;
       tunnel_options.dns_options = {
         state = "default";
         # Re-asserted to empty so a stale custom DNS server from the GUI is
@@ -111,7 +119,8 @@
       else
         existing={}
       fi
-      # auto_connect only once an account is logged in. With no account the
+      # auto_connect (and lockdown_mode, the same way) only once an account
+      # is logged in. With no account the
       # daemon cannot build a tunnel, and auto_connect then leaves it in its
       # blocked state: a fresh install had no network at all (so no Flatpaks
       # either) until someone logged in to Mullvad. device.json holds the
@@ -122,7 +131,7 @@
         logged_in=true
       fi
       jq -s --argjson li "$logged_in" \
-        'reduce .[] as $x ({}; . * $x) | .auto_connect = (.auto_connect and $li)' \
+        'reduce .[] as $x ({}; . * $x) | .auto_connect = (.auto_connect and $li) | .lockdown_mode = (.lockdown_mode and $li)' \
         <(printf '%s' "$existing") "$fragment" > "$tmp"
       chown root:root "$tmp"
       chmod 0600 "$tmp"

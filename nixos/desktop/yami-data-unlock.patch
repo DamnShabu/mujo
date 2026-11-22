@@ -1,10 +1,10 @@
---- a/shell/src/lock.rs	2026-11-21 19:22:19.790688873 +0100
-+++ b/shell/src/lock.rs	2026-11-21 19:35:56.297999670 +0100
+--- a/shell/src/lock.rs
++++ b/shell/src/lock.rs
 @@ -54,6 +54,33 @@
      ui.text_center(PX, R::new(fx, fy + 48, fw, 20), &status, sc);
      ui.zone(R::new(0, 0, w, h), Act::Block, Cur::Default);
      ui.zone(fr, Act::LockField, Cur::Text);
-+    // mujo: data still encrypted — carry on as a guest, without it
++    // mujo: data still encrypted — out to the login screen, where "guest" is its own account
 +    if data_locked() && st.lock_status.is_empty() {
 +        let g = crate::tf!("гость", "guest", "convidado");
 +        let bw = 120;
@@ -45,8 +45,8 @@
                      yami_px::ui::wipe(&mut pass);
                      let _ = tx.send(crate::app::Msg::Pam(ok));
                  });
---- a/shell/src/ui.rs	2026-11-21 19:22:19.791081037 +0100
-+++ b/shell/src/ui.rs	2026-11-21 19:35:56.298046921 +0100
+--- a/shell/src/ui.rs
++++ b/shell/src/ui.rs
 @@ -179,6 +179,7 @@
      DockTrash,
      DockPin(String, i32),
@@ -55,13 +55,20 @@
      Prof(String),
      Disp(&'static str),
      DispSel(usize),
---- a/shell/src/click.rs	2026-11-21 19:22:19.790393734 +0100
-+++ b/shell/src/click.rs	2026-11-21 19:35:56.298131787 +0100
-@@ -288,6 +288,7 @@
+--- a/shell/src/click.rs
++++ b/shell/src/click.rs
+@@ -288,6 +288,14 @@
              }
              Act::EditDone => self.set_editing(false),
              Act::LockField => {}
-+            Act::LockGuest => self.on_pam(true),
++            // mujo: the guest is its own account, never this session without its data: root leaves
++            // the login screen a note (/run/mujo/guest-next) to start it at once, then this logs out
++            Act::LockGuest => {
++                use std::io::Read;
++                let mut r = String::new();
++                let _ = std::os::unix::net::UnixStream::connect("/run/mujo-guest-next.sock").and_then(|mut s| s.read_to_string(&mut r));
++                self.st.niri.act(serde_json::json!({"Quit": {"skip_confirmation": true}}));
++            }
              Act::Prof(p) => self.prof_set(p),
              Act::Disp(_) | Act::DispSel(_) | Act::DispDrag(_) => self.disp_click(&a),
              _ => {}

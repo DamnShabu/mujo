@@ -16,7 +16,8 @@
         KbdInteractiveAuthentication = lib.mkDefault false;
         X11Forwarding = lib.mkDefault false;
       };
-      openFirewall = lib.mkDefault true;
+      # Enabling sshd must not also expose it; open the port deliberately.
+      openFirewall = lib.mkDefault false;
     };
 
     # Off by default: it hashes and hardlinks every path on the critical path

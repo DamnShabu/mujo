@@ -42,8 +42,9 @@
       [core]
         autocrlf = input
 
-      [safe]
-        directory = *
+      # No [safe] directory = *: it switched off git's owner check, so a
+      # repo the guest (uid 1001) leaves in /tmp could run its
+      # core.fsmonitor/hooks as this user the moment a prompt ran git there.
 
       [include]
         path = ~/.gitconfig.local

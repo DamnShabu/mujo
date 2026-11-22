@@ -1,4 +1,8 @@
-{inputs, ...}: {
+{
+  inputs,
+  self,
+  ...
+}: {
   # yami (github:Trendorin/yami), a pixel-art shell for niri, in place of DMS
   # for now. Its NixOS module is the system half; the home half (its Home
   # Manager module) is the include of ~/.config/yami/niri/yami.kdl in
@@ -18,10 +22,10 @@
       enable = true;
       # Its lock screen with a "data locked" mode (yami-data-unlock.patch):
       # while /run/mujo/data-locked exists, the password goes to
-      # $YAMI_DATA_UNLOCK, which opens the encrypted data, and Tab continues
-      # as a guest without it. Otherwise it is yami's lock as before.
-      # Its login screen gets a guest button the same way
-      # (yami-greet-guest.patch; data-lock.nix hands out the pass).
+      # $YAMI_DATA_UNLOCK, which opens the encrypted data, and "guest" logs
+      # out straight into the guest account. Otherwise it is yami's lock as before.
+      # The login screen's "guest" button logs in the separate guest account
+      # (yami-greet-guest.patch; the account is in data-lock.nix).
       package = inputs.yami.packages.${pkgs.stdenv.hostPlatform.system}.yami.override {
         src = pkgs.applyPatches {
           name = "yami-source";
@@ -34,7 +38,7 @@
             yami-greet = pkgs.applyPatches {
               name = "yami-greet-source";
               src = inputs.yami.inputs.yami-greet;
-              patches = [./yami-greet-guest.patch];
+              patches = [./yami-greet-guest.patch ./yami-greet-host.patch];
             };
           };
       };
@@ -50,6 +54,26 @@
       # Its kitty would collide with our wrapped one (selfpkgs.terminal).
       apps = false;
     };
+    # The login screen's niri gets the session's input and outputs (mouse
+    # speed, repeat rate, screen modes and layout): its own config knows only
+    # yami's outputs.kdl, which niri-settings.json makes unused here.
+    # Included by yami-greet-host.patch.
+    environment.etc."yami-greet/host.kdl".text = let
+      s = self.packages.${pkgs.stdenv.hostPlatform.system}.niri.configuration.settings;
+    in
+      inputs.wrapper-modules.lib.toKdl (_: {
+        version = 1;
+        content =
+          [{inherit (s) input;}]
+          ++ lib.mapAttrsToList (n: v: {
+            output = _: {
+              props = [n];
+              content = v;
+            };
+          })
+          s.outputs;
+      });
+
     # What `apps` brings that yami-files uses: video thumbnails, bsdtar.
     environment.systemPackages = [pkgs.ffmpegthumbnailer pkgs.libarchive];
 

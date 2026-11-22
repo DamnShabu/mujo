@@ -64,9 +64,13 @@
       url = "github:AvengeMedia/DankMaterialShell/v2.0.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # yami, the shell for now (nixos/desktop/yami.nix).
+    # yami, the shell for now (nixos/desktop/yami.nix). Pinned to a rev: a
+    # young single-maintainer repo that supplies the lock screen (it gets the
+    # data's password), the greeter, the polkit agent and a NixOS module, so
+    # `nix flake update` must not move it unread. To bump: read the diff,
+    # then change the rev here.
     yami = {
-      url = "github:Trendorin/yami";
+      url = "github:Trendorin/yami/dad643915fc4048df8b4005acc3ff8eab15b610a";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };

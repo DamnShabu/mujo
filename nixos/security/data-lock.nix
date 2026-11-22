@@ -3,8 +3,8 @@
   # volume (disko.nix: btrfs_vg/data), which boot never opens. The session
   # starts anyway, with autologin, behind yami's lock screen; its password
   # opens the volume (yami-data-unlock.patch hands it to $YAMI_DATA_UNLOCK).
-  # "guest" on that screen goes on without it: the home is the tmpfs one,
-  # with the programs, the shell and its look (persistence.plain), no data.
+  # "guest" on that screen logs out and straight into the guest account
+  # (below): its own uid, no password, no data, nothing kept.
   #
   #   boot ── mujo-data-locked: /run/mujo/data-locked
   #   login ─ mujo-lock-at-start: yami starts locked, wallpaper in place
@@ -49,9 +49,6 @@
     # Runs as the user, from the lock screen: the password on stdin, exit 0
     # once the data is open.
     client = pkgs.writers.writePython3 "mujo-data-unlock" {flakeIgnore = ["E501"];} ''
-      import json
-      import os
-      import shutil
       import socket
       import subprocess
       import sys
@@ -78,15 +75,8 @@
            "dconf.service", "gvfs-metadata.service", "tryx-panel.service",
            "app-org.kde.kdeconnect.daemon@autostart.service"])
 
-      # The wallpaper is in the data, so the next boot's lock screen has
-      # only this unencrypted copy of it (mujo-lock-at-start).
-      try:
-          with open(os.path.expanduser("~/.config/yami/shell.json")) as f:
-              wall = json.load(f).get("wallpaper", "")
-          if wall and os.path.isfile(wall):
-              shutil.copyfile(wall, os.path.expanduser("~/.local/state/yami/lock-wallpaper"))
-      except (OSError, ValueError):
-          pass
+      # The wallpaper's unencrypted copy, now that the data is readable.
+      subprocess.run(["${pkgs.systemd}/bin/systemctl", "--user", "start", "mujo-lock-wallpaper.service"])
     '';
   in {
     environment.sessionVariables.YAMI_DATA_UNLOCK = "${client}";
@@ -166,6 +156,10 @@
       description = "open the encrypted user data";
       path = [pkgs.cryptsetup pkgs.util-linux];
       serviceConfig = {
+        # MaxConnections=1: a client that never closes its end held the
+        # only slot, and the real unlock waited forever. The client gives up
+        # at 120 s.
+        RuntimeMaxSec = 150;
         StandardInput = "socket";
         StandardOutput = "socket";
         StandardError = "journal";
@@ -188,7 +182,7 @@
           fi
           systemctl start mujo-data.target
         fi
-        rm -f /run/mujo/data-locked /run/mujo/guest-session
+        rm -f /run/mujo/data-locked
         echo ok
       '';
     };
@@ -214,7 +208,6 @@
           mkdir -p /run/mujo
           exec 9>/run/mujo/lock
           flock 9
-          rm -f /run/mujo/guest-session
           touch /run/mujo/data-locked
           [ -e /dev/mapper/data ] || exit 0
           pkill -KILL -u ${user} || true
@@ -231,60 +224,85 @@
       };
     };
 
-    # Guest from the login screen: yami-greet (yami-greet-guest.patch) asks
-    # here for a one-time pass, and greetd's PAM takes it in place
-    # of a password. Only the greeter can ask, only while the data is closed,
-    # and the pass is good for one login within a minute: the same as the
-    # guest a boot's autologin gives.
-    systemd.sockets.mujo-guest = {
-      wantedBy = ["sockets.target"];
-      socketConfig = {
-        ListenStream = "/run/mujo-guest.sock";
-        SocketGroup = "greeter";
-        SocketMode = "0660";
-        Accept = true;
-        MaxConnections = 1;
-      };
-    };
-    systemd.services."mujo-guest@" = {
-      description = "hand the login screen a one-time guest pass";
-      path = [pkgs.util-linux];
-      serviceConfig = {
-        StandardInput = "socket";
-        StandardOutput = "socket";
-        StandardError = "journal";
-      };
-      script = ''
-        mkdir -p /run/mujo
-        if [ -e /run/mujo/data-locked ] && ! mountpoint -q /persist/userdata; then
-          touch /run/mujo/guest-pass
-          echo ok
-        fi
-      '';
+    # The guest: its own account, never this user's. It has no password and
+    # can only come in through the login screen (greetd's PAM below; su,
+    # sudo and the ttys still ask for the locked one). Not wheel, its own
+    # group (this user's umask leaves files readable by "users"), no
+    # persistence: the home is on the tmpfs root and wiped at every logout.
+    users.groups.guest = {};
+    users.users.guest = {
+      isNormalUser = true;
+      uid = 1001;
+      group = "guest";
+      description = "Guest";
+      hashedPassword = "!";
+      inherit (config.users.users.${user}) shell;
     };
     security.pam.services.greetd.rules.auth.mujo-guest = {
       order = config.security.pam.services.greetd.rules.auth.login.order - 100;
       control = "sufficient";
-      modulePath = "${config.security.pam.package}/lib/security/pam_exec.so";
-      args = [
-        "quiet"
-        (toString (pkgs.writeShellScript "mujo-guest-pam" ''
-          # pam_exec gives no PATH
-          PATH=${lib.makeBinPath [pkgs.coreutils pkgs.util-linux]}
-          pass=/run/mujo/guest-pass
-          [ "$PAM_USER" = ${user} ] && [ -e $pass ] || exit 1
-          age=$(( $(date +%s) - $(stat -c %Y $pass) ))
-          rm -f $pass
-          [ "$age" -le 60 ] && [ -e /run/mujo/data-locked ] &&
-            ! mountpoint -q /persist/userdata || exit 1
-          # mujo-lock-at-start: this session starts unlocked
-          touch /run/mujo/guest-session
-        ''))
-      ];
+      modulePath = "${config.security.pam.package}/lib/security/pam_succeed_if.so";
+      args = ["quiet" "user" "=" "guest"];
     };
+    # One click from the lock screen: its "guest" (yami-data-unlock.patch)
+    # asks here, then logs this user out; the login screen
+    # (yami-greet-guest.patch) finds the note and starts the guest at once.
+    # Only this user can ask; the note is root's, honoured only under a
+    # minute old, and the guest's start removes it (mujo-guest-wipe).
+    systemd.sockets.mujo-guest-next = {
+      wantedBy = ["sockets.target"];
+      socketConfig = {
+        ListenStream = "/run/mujo-guest-next.sock";
+        SocketUser = user;
+        SocketMode = "0600";
+        Accept = true;
+        MaxConnections = 1;
+      };
+    };
+    systemd.services."mujo-guest-next@" = {
+      description = "have the login screen start the guest account";
+      serviceConfig = {
+        StandardInput = "socket";
+        StandardOutput = "socket";
+        StandardError = "journal";
+        RuntimeMaxSec = 10;
+      };
+      script = ''
+        mkdir -p /run/mujo
+        touch /run/mujo/guest-next
+        echo ok
+      '';
+    };
+    # Logout (user@1001 stops once its last session is gone) leaves nothing:
+    # what still runs, the home, its files in the shared temp dirs.
+    systemd.services.mujo-guest-wipe = {
+      description = "wipe the guest account when it logs out";
+      wantedBy = ["user@1001.service"];
+      partOf = ["user@1001.service"];
+      # stops after it: units stop in reverse order
+      before = ["user@1001.service"];
+      path = [pkgs.coreutils pkgs.findutils pkgs.procps];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        # the lock screen's request, used up
+        ExecStart = "${pkgs.coreutils}/bin/rm -f /run/mujo/guest-next";
+        ExecStop = pkgs.writeShellScript "mujo-guest-wipe" ''
+          pkill -KILL -u guest || true
+          for _ in $(seq 50); do pgrep -u guest >/dev/null || break; sleep 0.1; done
+          rm -rf --one-file-system /home/guest
+          install -d -o guest -g guest -m 700 /home/guest
+          find /tmp /var/tmp /dev/shm -xdev -user guest -delete 2>/dev/null || true
+        '';
+      };
+    };
+    # impermanence makes the plain store of this user's home 0755, and the
+    # guest could read it there: the thumbnails and wallpaper copy of the
+    # encrypted data, yami's settings.
+    systemd.tmpfiles.rules = ["z /persist/userplain${home} 0700 ${user} ${group} -"];
 
     # The login screen after a logout (yami-greet) takes the same password:
-    # when the data is still locked (the session was a guest's), it opens it
+    # the data is locked again then (a logout closes it), so it opens it
     # through the same socket, so the new session starts with the data in
     # place instead of behind the lock screen again. After greetd's "substack
     # login": the password is checked by then (a substack's "sufficient"
@@ -313,12 +331,21 @@
     # key goes in with the volume key from the dm table, the old ones out.
     # unix is required instead of sufficient so the rule after it runs,
     # with the new password pam_unix set.
+    # /persist/passwd is on the unencrypted disk and has the volume's
+    # password: whoever holds the SSD guesses against this hash, not the LUKS
+    # argon2id (1 GiB, t=11). yescrypt cost 11 is ~0.6 s a guess here (the
+    # default 5 is ~30 ms), paid by sudo and the lock screen once each. Both
+    # pam_unix (/etc/shadow) and the persisted copy use it.
+    # ponytail: still offline-crackable for a weak password; encrypting the
+    # root volume is what takes the hash off plain disk.
     security.pam.services.passwd = let
       pamExec = "${config.security.pam.package}/lib/security/pam_exec.so";
       unixOrder = config.security.pam.services.passwd.rules.password.unix.order;
+      rounds = 11;
     in {
       enableGnomeKeyring = true;
       rules.password.unix.control = lib.mkForce "required";
+      rules.password.unix.settings.rounds = lib.mkForce rounds;
       rules.password.mujo-data-open = {
         order = unixOrder - 100;
         control = "requisite";
@@ -360,12 +387,49 @@
             old=$(cryptsetup luksDump --dump-json-metadata ${device} | jq -r '.keyslots | keys[]')
             printf %s "$pw" | cryptsetup luksAddKey -q --volume-key-file "$vk" ${device} /dev/stdin
             for k in $old; do cryptsetup luksKillSlot -q ${device} "$k"; done
-            printf %s "$pw" | mkpasswd -m yescrypt -s > /persist/passwd.new
+            printf %s "$pw" | mkpasswd -m yescrypt -R ${toString rounds} -s > /persist/passwd.new
             chown 0:0 /persist/passwd.new
             mv /persist/passwd.new /persist/passwd
           ''))
         ];
       };
+    };
+
+    # The wallpaper is in the data, so the lock screen, the guest and the
+    # login screen of the next boot have only this unencrypted copy of it
+    # (mujo-lock-at-start puts it back at the path yami's config names, and
+    # yami recolours and publishes the login screen's look from it). Kept in
+    # step with every wallpaper change, not just each unlock: a stale copy
+    # gave them the old wallpaper and the palette yami drew from it.
+    systemd.user.paths.mujo-lock-wallpaper = {
+      wantedBy = ["default.target"];
+      unitConfig.ConditionUser = user;
+      pathConfig.PathChanged = "%h/.config/yami/shell.json";
+    };
+    systemd.user.services.mujo-lock-wallpaper = {
+      description = "keep the unencrypted copy of the wallpaper current";
+      unitConfig = {
+        ConditionUser = user;
+        # the home's wallpaper is the copy itself then
+        ConditionPathExists = "!/run/mujo/data-locked";
+      };
+      path = [pkgs.jq pkgs.diffutils pkgs.file];
+      serviceConfig.Type = "oneshot";
+      # shell.json is unencrypted and writable before the unlock (a guest,
+      # the SSD offline): pointed at any file in the data, this copied it to
+      # plain disk. Only an image under ~/Pictures is copied.
+      # ponytail: an image elsewhere in ~/Pictures can still be pointed at;
+      # a separate guest account removes the writer.
+      script = ''
+        wall=$(jq -r '.wallpaper // empty' ~/.config/yami/shell.json)
+        copy=~/.local/state/yami/lock-wallpaper
+        wall=$(realpath -e -- "$wall" 2>/dev/null) || exit 0
+        case $wall in "$HOME"/Pictures/*) ;; *) exit 0 ;; esac
+        case $(file -b --mime-type -- "$wall") in image/*) ;; *) exit 0 ;; esac
+        cmp -s "$wall" "$copy" && exit 0
+        cp -f "$wall" "$copy.new"
+        mv -f "$copy.new" "$copy"
+      '';
     };
 
     # Locked from the first frame: yami locks at start when this file is
@@ -382,8 +446,7 @@
       path = [pkgs.jq];
       serviceConfig.Type = "oneshot";
       script = ''
-        # a guest from the login screen chose already
-        [ -e /run/mujo/guest-session ] || : > "$XDG_RUNTIME_DIR/yami-locked"
+        : > "$XDG_RUNTIME_DIR/yami-locked"
         wall=$(jq -r '.wallpaper // empty' ~/.config/yami/shell.json 2>/dev/null || true)
         copy=~/.local/state/yami/lock-wallpaper
         case $wall in

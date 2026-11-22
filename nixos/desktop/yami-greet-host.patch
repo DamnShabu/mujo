@@ -1,0 +1,14 @@
+--- a/src/kdl.rs	2026-11-22 08:50:10.118362600 +0100
++++ b/src/kdl.rs	2026-11-22 08:50:10.143080192 +0100
+@@ -109,6 +109,11 @@
+     if !plain {
+         c += &outputs(&s("outputs"));
+     }
++    // this machine's screens and input, from root's /etc (NixOS writes it from the session's niri
++    // settings): trusted, unlike look.json, so included as is
++    if !plain {
++        c += "include optional=true \"/etc/yami-greet/host.kdl\"\n";
++    }
+     // экран входа вышел (вошли, упал, выключают) — niri следом; код выхода — greet-session (в свою
+     // папку XDG_RUNTIME_DIR, её создаёт greet-session; без неё — никуда, не в общий /tmp). niri
+     // отдаёт запущенным /dev/null: сообщения экрана входа — в журнал greet-session (YAMI_GREET_LOG)

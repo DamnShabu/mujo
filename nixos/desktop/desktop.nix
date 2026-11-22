@@ -150,6 +150,28 @@
     security.polkit = {
       enable = true;
       enablePkexecWrapper = true;
+      # Actions an active session (or a guest, same uid) got without a
+      # password:
+      # - linger keeps user@ alive past logout, so mujo-data-close never runs
+      #   and the data stays open;
+      # - loop-setup hands any image the user builds to the kernel's
+      #   filesystem parsers;
+      # - Flatpak (its own 50-flatpak.rules lets wheel) adds remotes and
+      #   system apps into persisted /var/lib/flatpak;
+      # - bolt authorizes Thunderbolt devices (DMA, the IOMMU is off).
+      # 10-nixos.rules is read before 50-flatpak.rules, so this wins.
+      extraConfig = ''
+        polkit.addRule(function(action, subject) {
+          if (action.id == "org.freedesktop.login1.set-self-linger" ||
+              action.id == "org.freedesktop.login1.set-user-linger" ||
+              action.id == "org.freedesktop.udisks2.loop-setup" ||
+              (action.id.indexOf("org.freedesktop.Flatpak.") == 0 &&
+               action.id != "org.freedesktop.Flatpak.appstream-update") ||
+              action.id.indexOf("org.freedesktop.bolt.") == 0) {
+            return polkit.Result.AUTH_ADMIN;
+          }
+        });
+      '';
     };
     services.udisks2.enable = true;
 
