@@ -18,6 +18,7 @@
       ./_networking.nix
       ./_hardware-and-services.nix
       ./_gpu.nix
+      ./_usbguard.nix
 
       self.nixosModules.base
       self.nixosModules.general
