@@ -1,0 +1,58 @@
+{
+  # Control panel for the TRYX Panorama cooler display (tryx/panel.py): brightness,
+  # presets, your own images/videos, overlay metrics, RGB fans that follow the screen. Starts hidden with the session
+  # and streams CPU/GPU metrics to the display; the "Cooler display" launcher opens
+  # the window. Talks to the cooler over libusb + adb, which the logged-in user may
+  # already use via uaccess — no extra groups or udev rules.
+  flake.nixosModules.tryx = {pkgs, ...}: let
+    panel = pkgs.stdenv.mkDerivation {
+      pname = "tryx-panel";
+      version = "1";
+      src = ./tryx;
+      nativeBuildInputs = with pkgs; [wrapGAppsHook4 gobject-introspection];
+      buildInputs = with pkgs; [gtk4 libadwaita];
+      installPhase = ''
+        install -Dm755 panel.py $out/bin/tryx-panel
+        sed -i '1i #!${pkgs.python3.withPackages (p: [p.pygobject3 p.pyusb p.openrgb-python])}/bin/python3' $out/bin/tryx-panel
+        install -Dm644 /dev/stdin $out/share/applications/dev.mujo.TryxPanel.desktop <<DESKTOP
+        [Desktop Entry]
+        Type=Application
+        Name=Cooler display
+        Comment=Control the TRYX Panorama cooler screen
+        Exec=$out/bin/tryx-panel
+        Icon=video-display
+        Categories=Settings;HardwareSettings;
+        DESKTOP
+      '';
+      preFixup = ''
+        gappsWrapperArgs+=(--prefix PATH : ${pkgs.lib.makeBinPath [pkgs.android-tools pkgs.ffmpeg]})
+      '';
+    };
+  in {
+    environment.systemPackages = [panel];
+
+    systemd.user.services.tryx-panel = {
+      description = "TRYX Panorama cooler display panel";
+      wantedBy = ["graphical-session.target"];
+      partOf = ["graphical-session.target"];
+      after = ["graphical-session.target"];
+      serviceConfig = {
+        ExecStart = "${panel}/bin/tryx-panel --hidden";
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+    };
+
+    # The fans follow the screen through OpenRGB's local server (Direct mode, no
+    # writes to the controller's memory). CoolerControl also drives this Aura
+    # controller through liquidctl: leave its lighting unset or the two fight.
+    # motherboard = null: only the USB Aura controller is needed, not SMBus/i2c.
+    services.hardware.openrgb = {
+      enable = true;
+      motherboard = null;
+    };
+
+    persistence.data.directories = [".local/state/tryx-panel"];
+    persistence.directories = ["/var/lib/OpenRGB"];
+  };
+}

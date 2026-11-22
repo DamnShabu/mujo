@@ -156,7 +156,7 @@
         "audio/aac"
       ];
       "org.gnome.Nautilus.desktop" = ["inode/directory" "x-scheme-handler/file" "x-scheme-handler/sftp"];
-      "helium.desktop" = [
+      "brave-origin.desktop" = [
         "text/html"
         "application/xhtml+xml"
         "x-scheme-handler/http"

@@ -31,9 +31,10 @@
       self.nixosModules.flatpak
 
       self.nixosModules.claude-code
-      self.nixosModules.helium
+      self.nixosModules.brave-origin
       self.nixosModules.discord
       self.nixosModules.kdeconnect
+      self.nixosModules.tryx
       self.nixosModules.picked
       self.nixosModules.steam
       self.nixosModules.gaming
@@ -51,6 +52,7 @@
       self.nixosModules.security-kernel
       self.nixosModules.security-boot
       self.nixosModules.security-storage
+      self.nixosModules.security-data-lock
       self.nixosModules.security-network
       self.nixosModules.security-users
       self.nixosModules.security-devices
