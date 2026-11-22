@@ -61,11 +61,18 @@
           type = "lvm_vg";
           lvs = {
             # The system: the store, flatpaks, /persist (system state and
-            # persistence.plain). Readable from the removed SSD, holds no
-            # user data. LVM and btrfs both grow online if it fills.
-            root = {
-              size = "512G";
-              content = {
+            # persistence.plain). Holds no user data, but the Secure Boot
+            # keys, /persist/passwd and every program that reads the
+            # password: unencrypted, all readable and writable from the
+            # removed SSD. LVM and btrfs both grow online if it fills.
+            #
+            # encryptRoot wraps it in LUKS2, opened in the initrd by the TPM
+            # (PCR 7: only a boot chain signed by our keys gets the key), so
+            # boot still asks for nothing. Flip it only together with the
+            # in-place migration: docs/physical-security.md section 2b.
+            root = let
+              encryptRoot = false;
+              fs = {
                 type = "btrfs";
                 extraArgs = ["-f"];
 
@@ -89,6 +96,20 @@
                   };
                 };
               };
+            in {
+              size = "512G";
+              content =
+                if encryptRoot
+                then {
+                  type = "luks";
+                  name = "root";
+                  settings = {
+                    allowDiscards = true;
+                    crypttabExtraOpts = ["tpm2-device=auto"];
+                  };
+                  content = fs;
+                }
+                else fs;
             };
             # The user's data (persistence.data/.cache), LUKS2 with the login
             # password. Boot never opens it: the lock screen does

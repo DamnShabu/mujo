@@ -150,8 +150,6 @@
 
         set -g fish_greeting
 
-        set -gx PATH $HOME/.local/bin $PATH
-
         ${lib.getExe pkgs.zoxide} init fish | source
 
         function lf --wraps="${lib.getExe lf}" --description="lf - Terminal file manager (changing directory on exit)"
