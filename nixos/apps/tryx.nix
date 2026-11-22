@@ -52,6 +52,19 @@
       motherboard = null;
     };
 
+    # OpenRGB's rules match SUBSYSTEMS=="usb|hidraw" (any ancestor), so the
+    # input nodes under each supported keyboard get uaccess too: an ACL that
+    # lets anything running as the seat user, Flatpaks with devices=all among
+    # them, read raw keystrokes (the unlock password). It needs hidraw only,
+    # and runs as root here. Between 70-uaccess and 73-seat-late, where the
+    # ACLs are applied (extraRules is 99, too late): back to systemd's
+    # default, joysticks and Steam Input (Valve) only.
+    services.udev.packages = [
+      (pkgs.writeTextDir "lib/udev/rules.d/72-mujo-no-input-uaccess.rules" ''
+        SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}!="?*", ENV{ID_VENDOR_ID}!="28de", TAG-="uaccess"
+      '')
+    ];
+
     persistence.data.directories = [".local/state/tryx-panel"];
     persistence.directories = ["/var/lib/OpenRGB"];
   };

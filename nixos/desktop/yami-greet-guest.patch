@@ -1,5 +1,5 @@
---- a/src/draw.rs	2026-11-21 20:00:01.665565104 +0100
-+++ b/src/draw.rs	2026-11-21 20:00:01.680386617 +0100
+--- a/src/draw.rs
++++ b/src/draw.rs
 @@ -23,6 +23,7 @@
      Sleep,
      Reboot,
@@ -8,49 +8,58 @@
  }
  
  impl Action for Act {
-@@ -256,4 +257,15 @@
+@@ -256,4 +257,18 @@
          ("enter — войти".to_string(), t.text_faint)
      };
      ui.text_center(font::PX, R::new(fx - 60, fy + 48, fw + 120, 20), &status, sc);
-+    // mujo: the user data is still encrypted — come in as a guest, without it
-+    if g.phase == Phase::Pass && guest_offered() {
++    // mujo: the "guest" account: no password, no data, its home wiped at logout
++    if g.phase == Phase::Pass {
 +        let l = crate::tf!("гость", "guest", "convidado");
 +        let bw = 120;
 +        ui.button(R::new((w - bw) / 2, fy + 84, bw, 30), &l, "user", Tone::Plain, false, true, Act::Guest);
 +    }
 +}
 +
-+/// mujo: the data volume is closed (/run/mujo/data-locked), so a guest session is offered
-+pub fn guest_offered() -> bool {
-+    std::path::Path::new("/run/mujo/data-locked").exists()
++/// mujo: the lock screen's "guest" (root's note, under a minute old; the guest's start removes it)
++pub fn guest_next() -> bool {
++    use std::os::unix::fs::MetadataExt;
++    let Ok(m) = std::fs::metadata("/run/mujo/guest-next") else { return false };
++    let age = m.modified().ok().and_then(|t| t.elapsed().ok()).map(|d| d.as_secs());
++    m.uid() == 0 && age.is_some_and(|a| a <= 60)
  }
---- a/src/app.rs	2026-11-21 20:00:01.665463638 +0100
-+++ b/src/app.rs	2026-11-21 20:00:01.680492495 +0100
-@@ -496,6 +496,28 @@
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -246,6 +246,15 @@
+     }
+ 
+     fn tick(&mut self) {
++        // mujo: "guest" on the lock screen asked for the guest account: start it once, at once
++        static GUEST_NEXT: std::sync::Once = std::sync::Once::new();
++        if self.g.phase == Phase::Pass && !self.g.demo {
++            let mut go = false;
++            GUEST_NEXT.call_once(|| go = crate::draw::guest_next());
++            if go {
++                self.act(Act::Guest, false);
++            }
++        }
+         let idle = self.last_input.elapsed();
+         // мигает курсор поля, пока с экраном что-то делают; потом — ни одной перерисовки
+         let calm = idle > IDLE_CALM || self.screens_off;
+@@ -496,6 +505,18 @@
                  let n = g.sessions.len();
                  g.session = if back { (g.session + n - 1) % n } else { (g.session + 1) % n };
              }
-+            // mujo: root hands out a one-time guest pass (only while the data is closed); greetd's
-+            // PAM takes it in place of the password, so the login asks nothing
-+            Act::Guest if g.phase == Phase::Pass && crate::draw::guest_offered() => {
-+                let ok = g.demo || {
-+                    use std::io::Read;
-+                    let mut r = String::new();
-+                    std::os::unix::net::UnixStream::connect("/run/mujo-guest.sock").and_then(|mut s| s.read_to_string(&mut r)).is_ok() && r.trim() == "ok"
++            // mujo: the "guest" account, its own uid with no password (greetd's PAM lets it in
++            // without one) and no persistent storage: its home is wiped at logout
++            Act::Guest if g.phase == Phase::Pass => {
++                let (cmd, env) = match g.sessions.get(g.session) {
++                    Some(s) => (s.cmd.clone(), s.env()),
++                    None => (vec!["niri-session".to_string()], vec!["XDG_SESSION_TYPE=wayland".to_string()]),
 +                };
-+                if ok {
-+                    let (cmd, env) = match g.sessions.get(g.session) {
-+                        Some(s) => (s.cmd.clone(), s.env()),
-+                        None => (vec!["niri-session".to_string()], vec!["XDG_SESSION_TYPE=wayland".to_string()]),
-+                    };
-+                    let user = g.user_name();
-+                    g.field.wipe();
-+                    g.status.clear();
-+                    g.phase = Phase::Busy;
-+                    let _ = self.ask.send(Ask::Login { user, pass: None, cmd, env });
-+                } else {
-+                    g.status = crate::tf!("гость сейчас недоступен", "guest is not available now", "convidado indisponível agora");
-+                }
++                g.field.wipe();
++                g.status.clear();
++                g.phase = Phase::Busy;
++                let _ = self.ask.send(Ask::Login { user: "guest".to_string(), pass: None, cmd, env });
 +            }
              Act::Layout => {
                  std::thread::spawn(crate::niri::next_layout);

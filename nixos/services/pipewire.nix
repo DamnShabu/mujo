@@ -59,7 +59,9 @@
             };
 
             "pulse.properties" = {
-              "server.address" = ["unix:native" "tcp:127.0.0.1:4713"];
+              # No tcp:127.0.0.1:4713: it took no cookie, so any process on
+              # the host network (most Flatpaks) could record the microphone.
+              "server.address" = ["unix:native"];
             };
           };
         };
