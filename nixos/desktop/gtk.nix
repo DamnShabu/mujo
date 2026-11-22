@@ -6,9 +6,8 @@
     options,
     ...
   }: let
-    # adw-gtk3 draws GTK3 from libadwaita's named colours, the same names
-    # DMS writes to ~/.config/gtk-{3,4}.0/dank-colors.css (dms.nix), so GTK3
-    # and GTK4 apps both follow the shell theme.
+    # adw-gtk3 draws GTK3 from libadwaita's named colours, so GTK3 and GTK4
+    # apps look alike.
     themePackage = pkgs.adw-gtk3;
     themeName = "adw-gtk3-dark";
 
@@ -46,8 +45,6 @@
       # outside niri (the shell's launcher too). Unset, apps take "default",
       # which yami points at its cursor in ~/.local/share/icons/default.
       XCURSOR_SIZE = "24";
-      # Quickshell (DMS) resolves freedesktop icon names against this theme.
-      QS_ICON_THEME = iconThemeName;
     };
 
     programs = {

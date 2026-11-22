@@ -3,8 +3,7 @@
   self,
   ...
 }: {
-  # yami (github:Trendorin/yami), a pixel-art shell for niri, in place of DMS
-  # for now. Its NixOS module is the system half; the home half (its Home
+  # yami (github:Trendorin/yami), a pixel-art shell for niri. Its NixOS module is the system half; the home half (its Home
   # Manager module) is the include of ~/.config/yami/niri/yami.kdl in
   # modules/wrappers/niri.nix: the shell writes that file itself on every
   # start, and it is what starts the shell from then on.
@@ -77,7 +76,7 @@
     # What `apps` brings that yami-files uses: video thumbnails, bsdtar.
     environment.systemPackages = [pkgs.ffmpegthumbnailer pkgs.libarchive];
 
-    # The shell as a user service, as DMS was: upholds= starts it at login
+    # The shell as a user service: upholds= starts it at login
     # and again on every switch if it is not running (a crash, `yami msg
     # quit`). yami.kdl's own spawn-at-startup loop can still start one at
     # login; it is quit first, so this unit owns the one shell there is.

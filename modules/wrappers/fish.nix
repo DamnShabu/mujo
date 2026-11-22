@@ -11,13 +11,6 @@
     in
       # fish
       ''
-        # -------------------------------------------------------------------------
-        # Theme & Prompt (palette written by matugen from the wallpaper)
-        # -------------------------------------------------------------------------
-        if test -f "$HOME/.config/quickshell/fish-theme.fish"
-            source "$HOME/.config/quickshell/fish-theme.fish"
-        end
-
         # Git prompt styling with Nerd Font symbols
         set -g __fish_git_prompt_showdirtystate 1
         set -g __fish_git_prompt_showstashstate 1

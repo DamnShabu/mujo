@@ -140,9 +140,6 @@
       };
     };
 
-    # Desktop file associations (xdg.mime) are in dms.nix: DMS's app picker
-    # opens every file type.
-
     # ── polkit ────────────────────────────────────────────────────────────────
     # Nix store binaries cannot carry setuid bits, so pkexec from polkit is
     # not executable as root out of the store. security.wrappers handles

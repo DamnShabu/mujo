@@ -46,7 +46,7 @@ in {
 
   # Merged into the VM variant only, never into the base configuration.
   disko.tests.extraConfig = {
-    # Flip to true for a QEMU window with the real Niri/DMS session
+    # Flip to true for a QEMU window with the real niri/yami session
     # instead of a serial console in this terminal.
     virtualisation.graphics = lib.mkDefault false;
 

@@ -1,6 +1,6 @@
 # mujō — agent instructions
 
-**This file is the source of truth for the repo.** The desktop shell is yami (`nixos/desktop/yami.nix`, github:Trendorin/yami), for now in place of DankMaterialShell (`nixos/desktop/dms.nix`, kept but not imported). Both are configured upstream-style, not code in this repo.
+**This file is the source of truth for the repo.** The desktop shell is yami (`nixos/desktop/yami.nix`, github:Trendorin/yami), configured upstream-style, not code in this repo.
 
 Personal NixOS flake (flake-parts), one host `main`: Intel CPU (i9-14900K, `hardware.cpu.intel.updateMicrocode`) + AMD Radeon RX 9060 XT (16 GB, RDNA4, `amdgpu`; everything GPU is in `nixos/hosts/main/_gpu.nix`), dual monitor, Niri/Wayland, tmpfs root with btrfs `/persist` (impermanence).
 
@@ -59,7 +59,7 @@ nixos/
 ├── hosts/main/   configuration.nix -> nixosConfigurations.main + nixosModules.hostMain;
 │                 _boot.nix, _networking.nix, _hardware-and-services.nix, _gpu.nix, disko.nix
 ├── core/         base options, user, persistence, impermanence, nix daemon, hjem, ui-overrides
-├── desktop/      session, GTK, plymouth, notifications, auth prompts, shell (yami; dms.nix unimported), welcome wizard
+├── desktop/      session, GTK, plymouth, notifications, auth prompts, shell (yami), welcome wizard
 ├── security/     modular security architecture (baseline, kernel, boot, storage, data-lock, network, users, devices, audit, privacy, mineral)
 ├── services/     system daemons (pipewire, mullvad)
 ├── apps/         per-app integrations (flatpak, brave-origin, claude-code, steam, …)
