@@ -25,6 +25,11 @@
       # The scanners run on demand, not installed (vulnix alone is 175 MiB):
       #   nix run nixpkgs#vulnix -- --system --whitelist /etc/mujo/vulnix-whitelist.toml
       #   nix run nixpkgs#lynis -- audit system --profile /etc/lynis/mujo.prf
+      # vulnix misses what has no NVD CPE match for nixpkgs' names (openssl
+      # 3.5.9's set, 2026-11): an SBOM through grype as well. grype cannot see
+      # nixpkgs' backported patches, so triage each hit against the SBOM.
+      #   nix run nixpkgs#sbomnix -- /run/current-system --cdx /tmp/sbom.json
+      #   nix run nixpkgs#grype -- sbom:/tmp/sbom.json --only-fixed --fail-on high
       # tests/security/test-vulnerability-scan.sh already falls back to nix run.
 
       environment.etc."mujo/vulnix-whitelist.toml".source = ./vulnix-whitelist.toml;

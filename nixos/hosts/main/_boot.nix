@@ -11,12 +11,42 @@
 in {
   imports = [inputs.lanzaboote.nixosModules.lanzaboote];
 
-  # Both write into persisted bind mounts; on the empty tmpfs under them the
-  # keys would vanish at the next boot.
+  # The keys are on the encrypted data volume, at /var/lib/sbctl only while
+  # it is open (security/data-lock.nix). Both services run then, from
+  # mujo-data.target; at boot, with the data still locked, they are skipped
+  # (a RequiresMountsFor would wait on the closed volume, and keys generated
+  # on the empty tmpfs under it would vanish).
   systemd.services = lib.mkIf secureBoot {
-    generate-sb-keys.unitConfig.RequiresMountsFor = ["/var/lib/sbctl"];
-    prepare-sb-auto-enroll.unitConfig.RequiresMountsFor = ["/var/lib/sbctl" "/boot"];
+    generate-sb-keys = {
+      after = ["var-lib-sbctl.mount"];
+      unitConfig.ConditionPathIsMountPoint = "/var/lib/sbctl";
+    };
+    prepare-sb-auto-enroll = {
+      after = ["var-lib-sbctl.mount"];
+      unitConfig.ConditionPathIsMountPoint = "/var/lib/sbctl";
+      unitConfig.RequiresMountsFor = ["/boot"];
+    };
   };
+  systemd.targets.mujo-data.wants = lib.mkIf secureBoot ["generate-sb-keys.service" "prepare-sb-auto-enroll.service"];
+
+  # A rebuild with the data locked finds no keys; allowUnsigned (on, for a
+  # fresh install's first boot) would then install unsigned images, which
+  # the enforcing firmware refuses. Once keys were made (their .auth files
+  # are on the ESP), no keys means locked data: refuse instead.
+  boot.lanzaboote.package = let
+    lzbt = inputs.lanzaboote.packages.${pkgs.stdenv.hostPlatform.system}.lzbt;
+  in
+    pkgs.writeShellApplication {
+      name = "lzbt";
+      text = ''
+        if [ "''${1:-}" = install ] && [ -e /boot/loader/keys/auto/db.auth ] &&
+          [ ! -e ${config.boot.lanzaboote.privateKeyFile} ]; then
+          echo "lanzaboote: no signing keys at ${config.boot.lanzaboote.pkiBundle}: unlock the data first (they are on it), then rebuild" >&2
+          exit 1
+        fi
+        exec ${lib.getExe lzbt} "$@"
+      '';
+    };
 
   # lanzaboote in place of GRUB; keys are generated and enrolled by the config
   # (boot.lanzaboote below). Firmware enforcement is the only manual part:

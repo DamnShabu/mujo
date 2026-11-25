@@ -32,9 +32,10 @@
       self.nixosModules.flatpak
 
       self.nixosModules.claude-code
+      self.nixosModules.pi
+      self.nixosModules.herdr
       self.nixosModules.brave-origin
       self.nixosModules.discord
-      self.nixosModules.kdeconnect
       self.nixosModules.tryx
       self.nixosModules.picked
       self.nixosModules.steam
@@ -42,6 +43,8 @@
       self.nixosModules.user-config
       self.nixosModules.user
       self.nixosModules.mullvad
+      self.nixosModules.minecraft
+      self.nixosModules.searxng
 
       self.nixosModules.notifications
       self.nixosModules.yami

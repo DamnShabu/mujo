@@ -1,16 +1,26 @@
-{
+{...}: {
   # The user's data (persistence.data and .cache) lives on its own LUKS2
   # volume (disko.nix: btrfs_vg/data), which boot never opens. The session
   # starts anyway, with autologin, behind yami's lock screen; its password
-  # opens the volume (yami-data-unlock.patch hands it to $YAMI_DATA_UNLOCK).
+  # opens the volume (yami-data-unlock.patch hands it to mujo-data-unlock,
+  # at a fixed root-owned path).
   # "guest" on that screen logs out and straight into the guest account
   # (below): its own uid, no password, no data, nothing kept.
   #
   #   boot ── mujo-data-locked: /run/mujo/data-locked
-  #   login ─ mujo-lock-at-start: yami starts locked, wallpaper in place
+  #   login ─ niri with no key bindings until the unlock (niri.service below)
+  #         ─ mujo-lock-at-start: yami starts locked, wallpaper in place
   #   unlock ─ client ─▶ /run/mujo-unlock.sock (root): cryptsetup open,
   #            mujo-data.target (mounts, then the home binds) ─▶ "ok"
-  #          ─ client: keyring, services that started on the empty home
+  #          ─ client: keyring, services that started on the empty home,
+  #            niri's full config
+  #
+  # Nothing of this user's may run before the unlock but what the session
+  # starts itself: such a process owns the lock screen (it can restart the
+  # shell under its own environment, or put up a lock screen of its own) and
+  # so the password. Hence no key bindings until then: autologin shows the
+  # desktop for the moment before yami's lock is up (0.3 s here, seconds in
+  # the VM), and a keyboard plugged in before boot got a terminal there.
   #
   # The binds are impermanence's own units, kept off local-fs.target.
   flake.nixosModules.security-data-lock = {
@@ -44,11 +54,32 @@
     };
     bindUnits = map (d: "${utils.escapeSystemdPath "${home}/${d}"}.mount") (dirs.userdata ++ dirs.usercache);
     fileUnits = lib.concatMap (s: map (f: "persist-${utils.escapeSystemdPath "/persist/${s}${home}/${f}"}.service") files.${s}) stores;
-    homeUnits = bindUnits ++ fileUnits;
+    # The Secure Boot signing keys (security/boot.nix) come and go with the
+    # data, like the home binds: off the plain disk, where a copy signs any
+    # kernel.
+    sbctl = config.boot.lanzaboote.enable;
+    homeUnits = bindUnits ++ fileUnits ++ lib.optional sbctl "var-lib-sbctl.mount";
+
+    # niri until the unlock: the session's config without its key bindings
+    # or yami's include (which brings yami's own). Everything else (screens,
+    # input, look) as usual.
+    niri = config.programs.niri.package;
+    niriLocked =
+      (niri.extendModules {
+        modules = [
+          {
+            settings.binds = lib.mkForce {};
+            extraSettings = lib.mkForce [];
+          }
+        ];
+      }).config.wrapper;
 
     # Runs as the user, from the lock screen: the password on stdin, exit 0
-    # once the data is open.
-    client = pkgs.writers.writePython3 "mujo-data-unlock" {flakeIgnore = ["E501"];} ''
+    # once the data is open. yami runs it from /run/current-system/sw/bin,
+    # never from its environment: one `systemctl --user set-environment`
+    # pointed that at a script that kept a copy of the password.
+    client = pkgs.writers.writePython3Bin "mujo-data-unlock" {flakeIgnore = ["E501"];} ''
+      import os
       import socket
       import subprocess
       import sys
@@ -72,14 +103,71 @@
       subprocess.run(
           ["${pkgs.systemd}/bin/systemctl", "--user", "try-restart",
            "wireplumber.service", "xdg-permission-store.service", "xdg-desktop-portal.service",
-           "dconf.service", "gvfs-metadata.service", "tryx-panel.service",
-           "app-org.kde.kdeconnect.daemon@autostart.service"])
+           "dconf.service", "gvfs-metadata.service", "tryx-panel.service"])
 
       # The wallpaper's unencrypted copy, now that the data is readable.
       subprocess.run(["${pkgs.systemd}/bin/systemctl", "--user", "start", "mujo-lock-wallpaper.service"])
+
+      # niri's key bindings, once the lock screen is gone (a clipboard
+      # watcher started under it exits at once, and the reload did not take).
+      if os.path.exists(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent"), "mujo-niri-locked")):
+          subprocess.run(["${pkgs.systemd}/bin/systemd-run", "--user", "--collect", "--quiet",
+                          "--unit=mujo-niri-unlocked", "${niriUnlocked}"])
     '';
+    # niri's full config, and what yami.kdl starts with niri, which the
+    # locked config left out (the shell itself is yami-shell.service).
+    # ponytail: yami.kdl's clipboard lines copied here; follow them if yami changes them.
+    niriUnlocked = pkgs.writeShellScript "mujo-niri-unlocked" ''
+      while [ -e "$XDG_RUNTIME_DIR/yami-locked" ]; do sleep 0.2; done
+      ${lib.getExe niri} msg action load-config-file --path ${niri}/niri-config.kdl || exit 1
+      rm -f "$XDG_RUNTIME_DIR/mujo-niri-locked"
+      for t in text image; do
+        ${lib.getExe niri} msg action spawn-sh -- "wl-paste --type $t --watch cliphist store"
+      done
+    '';
+    # The root halves of the unlock and the close: cryptsetup and systemctl
+    # only. Mounts are pid 1's (mujo-data.target), so the home stays out of
+    # reach; no network; only the capabilities dm-crypt needs.
+    # Not PrivateIPC/PrivateDevices: libdevmapper's udev sync uses SysV
+    # semaphores, and cryptsetup needs /dev/mapper and the LV.
+    helperSandbox = {
+      CapabilityBoundingSet = ["CAP_SYS_ADMIN" "CAP_DAC_OVERRIDE" "CAP_IPC_LOCK" "CAP_SYS_RESOURCE" "CAP_MKNOD" "CAP_CHOWN" "CAP_FOWNER"];
+      NoNewPrivileges = true;
+      ProtectHome = "read-only";
+      PrivateTmp = true;
+      IPAddressDeny = "any";
+      RestrictAddressFamilies = ["AF_UNIX" "AF_NETLINK"];
+      ProtectKernelTunables = true;
+      ProtectKernelLogs = true;
+      ProtectClock = true;
+      ProtectHostname = true;
+      RestrictRealtime = true;
+      RestrictSUIDSGID = true;
+      LockPersonality = true;
+      SystemCallArchitectures = "native";
+    };
   in {
-    environment.sessionVariables.YAMI_DATA_UNLOCK = "${client}";
+    environment.systemPackages = [client];
+
+    # Until the unlock, niri runs the config with no key bindings. The
+    # marker tells the unlock (and yami-shell's take-over) that it did.
+    systemd.user.services.niri = {
+      overrideStrategy = "asDropin";
+      # the journal's name for it, not the start script's
+      serviceConfig.SyslogIdentifier = "niri";
+      serviceConfig.ExecStart = [
+        ""
+        (pkgs.writeShellScript "niri-session-start" ''
+          marker=$XDG_RUNTIME_DIR/mujo-niri-locked
+          if [ "$USER" = ${lib.escapeShellArg user} ] && [ -e /run/mujo/data-locked ]; then
+            : > "$marker"
+            exec ${lib.getExe niri} --session --config ${niriLocked}/niri-config.kdl
+          fi
+          rm -f "$marker"
+          exec ${lib.getExe niri} --session
+        '')
+      ];
+    };
     # The volume, closed or open, is not a drive for the desktop: yami's
     # automount offered "encrypted drive, enter the password" to a guest,
     # which would have opened it through udisks, around everything here.
@@ -98,7 +186,14 @@
         type = "btrfs";
         options = "subvol=${s},noatime,compress=zstd:1";
       })
-      stores;
+      stores
+      ++ lib.optional sbctl {
+        what = "/persist/userdata/sbctl";
+        where = "/var/lib/sbctl";
+        options = "bind";
+        requires = ["persist-userdata.mount" "mujo-data-dirs.service"];
+        after = ["persist-userdata.mount" "mujo-data-dirs.service"];
+      };
 
     # impermanence puts the home binds and files on local-fs.target; here
     # they wait for the unlock. Each bind requires its source's mount.
@@ -116,15 +211,22 @@
       description = "create the persisted home directories on the data volume";
       requires = storeMounts;
       after = storeMounts;
-      before = homeUnits;
+      before = homeUnits ++ ["shutdown.target"];
+      conflicts = ["shutdown.target"];
+      # Not after sysinit.target: the binds it precedes are (implicitly)
+      # before local-fs.target, which sysinit waits for: a cycle a switch
+      # that adds a data directory trips over.
+      unitConfig.DefaultDependencies = false;
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
       };
-      script = lib.concatMapStrings (s: ''
-        install -d -o ${user} -g ${group} -m 700 /persist/${s}${home}
-        ${pkgs.util-linux}/bin/runuser -u ${user} -- mkdir -p -- ${lib.escapeShellArgs (map (d: "/persist/${s}${home}/${d}") dirs.${s})}
-      '') (lib.filter (s: dirs.${s} != []) stores);
+      script =
+        lib.optionalString sbctl "install -d -m 700 /persist/userdata/sbctl\n"
+        + lib.concatMapStrings (s: ''
+          install -d -o ${user} -g ${group} -m 700 /persist/${s}${home}
+          ${pkgs.util-linux}/bin/runuser -u ${user} -- mkdir -p -- ${lib.escapeShellArgs (map (d: "/persist/${s}${home}/${d}") dirs.${s})}
+        '') (lib.filter (s: dirs.${s} != []) stores);
     };
 
     # The lock screen's cue. A service, not tmpfiles: a switch re-runs
@@ -155,33 +257,36 @@
     systemd.services."mujo-data-unlock@" = {
       description = "open the encrypted user data";
       path = [pkgs.cryptsetup pkgs.util-linux];
-      serviceConfig = {
-        # MaxConnections=1: a client that never closes its end held the
-        # only slot, and the real unlock waited forever. The client gives up
-        # at 120 s.
-        RuntimeMaxSec = 150;
-        StandardInput = "socket";
-        StandardOutput = "socket";
-        StandardError = "journal";
-      };
+      serviceConfig =
+        {
+          # MaxConnections=1: a client that never closes its end held the
+          # only slot, and the real unlock waited forever. The client gives up
+          # at 120 s.
+          RuntimeMaxSec = 150;
+          StandardInput = "socket";
+          StandardOutput = "socket";
+          StandardError = "journal";
+        }
+        // helperSandbox;
       script = ''
         pw=$(head -c 4096)
         # after a logout's close (mujo-data-close), never during it
-        mkdir -p /run/mujo
-        exec 9>/run/mujo/lock
+        # Root's own dir: a lock file anyone can open, anyone can flock,
+        # and hold a logout's close off forever.
+        install -d -m 700 /run/mujo-priv
+        exec 9>/run/mujo-priv/lock
         flock 9
-        if ! mountpoint -q /persist/userdata; then
-          if [ -e /dev/mapper/data ]; then
-            # Open from an earlier try whose mounts failed: the lock screen
-            # still needs the password checked.
-            printf %s "$pw" | cryptsetup open --test-passphrase --key-file=- ${device}
-          else
-            # --disable-keyring: the key in the dm table, where passwd's
-            # rule below finds it (root only, like the keyring)
-            printf %s "$pw" | cryptsetup open --allow-discards --disable-keyring --key-file=- ${device} data
-          fi
-          systemctl start mujo-data.target
+        if [ -e /dev/mapper/data ]; then
+          # Already open (an earlier try whose mounts failed, or a lock
+          # state out of step): the password is still checked. "ok" without
+          # it unlocked the screen for any password.
+          printf %s "$pw" | cryptsetup open --test-passphrase --key-file=- ${device}
+        else
+          # --disable-keyring: the key in the dm table, where passwd's
+          # rule below finds it (root only, like the keyring)
+          printf %s "$pw" | cryptsetup open --allow-discards --disable-keyring --key-file=- ${device} data
         fi
+        mountpoint -q /persist/userdata || systemctl start mujo-data.target
         rm -f /run/mujo/data-locked
         echo ok
       '';
@@ -204,28 +309,36 @@
       # takes over (daemon-reload), so the next logout runs the new script.
       restartIfChanged = false;
       path = [pkgs.cryptsetup pkgs.procps pkgs.util-linux pkgs.systemd];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        ExecStart = "${pkgs.coreutils}/bin/true";
-        ExecStop = pkgs.writeShellScript "mujo-data-close" ''
-          mkdir -p /run/mujo
-          exec 9>/run/mujo/lock
-          flock 9
-          touch /run/mujo/data-locked
-          [ -e /dev/mapper/data ] || exit 0
-          pkill -KILL -u ${user} || true
-          for _ in $(seq 50); do pgrep -u ${user} >/dev/null || break; sleep 0.1; done
-          if systemctl stop mujo-data.target ${lib.escapeShellArgs (homeUnits ++ storeMounts)} &&
-            cryptsetup close data; then
-            exit 0
-          fi
-          # Still open: no guest on top of it.
-          echo "data could not be closed; it stays open" >&2
-          rm -f /run/mujo/data-locked
-          exit 1
-        '';
-      };
+      serviceConfig =
+        helperSandbox
+        // {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = "${pkgs.coreutils}/bin/true";
+          # pkill of the user's leftovers
+          CapabilityBoundingSet = helperSandbox.CapabilityBoundingSet ++ ["CAP_KILL"];
+          ExecStop = pkgs.writeShellScript "mujo-data-close" ''
+            mkdir -p /run/mujo
+            install -d -m 700 /run/mujo-priv
+            exec 9>/run/mujo-priv/lock
+            flock 9
+            touch /run/mujo/data-locked
+            [ -e /dev/mapper/data ] || exit 0
+            # The slice, not just the uid: rootless containers run under
+            # mapped subuids that pkill -u misses.
+            systemctl kill -s KILL user-${toString uid}.slice 2>/dev/null || true
+            pkill -KILL -u ${user} || true
+            for _ in $(seq 50); do pgrep -u ${user} >/dev/null || break; sleep 0.1; done
+            if systemctl stop mujo-data.target ${lib.escapeShellArgs (homeUnits ++ storeMounts)} &&
+              cryptsetup close data; then
+              exit 0
+            fi
+            # Still open: no guest on top of it.
+            echo "data could not be closed; it stays open" >&2
+            rm -f /run/mujo/data-locked
+            exit 1
+          '';
+        };
     };
 
     # The guest: its own account, never this user's. It has no password and
@@ -241,6 +354,9 @@
       description = "Guest";
       hashedPassword = "!";
       inherit (config.users.users.${user}) shell;
+      # No subuids: a process under one (unshare, rootless podman) is not
+      # "guest" to pkill -u or find -user, and outlived the wipe.
+      autoSubUidGidRange = false;
     };
     security.pam.services.greetd.rules.auth.mujo-guest = {
       order = config.security.pam.services.greetd.rules.auth.login.order - 100;
@@ -270,6 +386,27 @@
         StandardOutput = "socket";
         StandardError = "journal";
         RuntimeMaxSec = 10;
+        ProtectSystem = "strict";
+        ReadWritePaths = ["/run"];
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        PrivateNetwork = true;
+        CapabilityBoundingSet = "";
+        NoNewPrivileges = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        SystemCallArchitectures = "native";
+        SystemCallFilter = ["@system-service" "~@privileged @resources"];
       };
       script = ''
         mkdir -p /run/mujo
@@ -294,6 +431,7 @@
         # the lock screen's request, used up
         ExecStart = "${pkgs.coreutils}/bin/rm -f /run/mujo/guest-next";
         ExecStop = pkgs.writeShellScript "mujo-guest-wipe" ''
+          systemctl kill -s KILL user-1001.slice 2>/dev/null || true
           pkill -KILL -u guest || true
           for _ in $(seq 50); do pgrep -u guest >/dev/null || break; sleep 0.1; done
           rm -rf --one-file-system /home/guest
@@ -390,12 +528,17 @@
               :*) echo "the data was opened with its key in the keyring: log out and in, then run passwd again"; exit 1 ;;
             esac
             printf %s "$hex" | tr a-f A-F | basenc --base16 -d > "$vk"
-            old=$(cryptsetup luksDump --dump-json-metadata ${device} | jq -r '.keyslots | keys[]')
+            # Password slots only: a slot a token names (systemd-cryptenroll's
+            # TPM2, FIDO2, recovery key) is not this password's, and stays.
+            old=$(cryptsetup luksDump --dump-json-metadata ${device} |
+              jq -r '[.tokens[].keyslots[]] as $t | .keyslots | keys - $t | .[]')
             printf %s "$pw" | cryptsetup luksAddKey -q --volume-key-file "$vk" ${device} /dev/stdin
-            for k in $old; do cryptsetup luksKillSlot -q ${device} "$k"; done
+            # The hash first: a failure after this leaves the old slots too,
+            # never a volume whose password the login no longer knows.
             printf %s "$pw" | mkpasswd -m yescrypt -R ${toString rounds} -s > /persist/passwd.new
             chown 0:0 /persist/passwd.new
             mv /persist/passwd.new /persist/passwd
+            for k in $old; do cryptsetup luksKillSlot -q ${device} "$k"; done
           ''))
         ];
       };

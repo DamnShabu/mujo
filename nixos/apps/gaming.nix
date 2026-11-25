@@ -1,7 +1,8 @@
-{...}: {
+{
   flake.nixosModules.gaming = {
     config,
     pkgs,
+    self,
     ...
   }: let
     # WFHelper reads the login token out of Warframe's memory. appimage-run
@@ -83,22 +84,18 @@
   in {
     programs = {
       gamescope.enable = true;
-      # Renice + power-profiles-daemon to performance while a game runs.
-      # Flatpak Steam reaches it through xdg-desktop-portal's GameMode proxy,
-      # so launch options are just `gamemoderun %command%`. ppd owns EPP and
-      # the governor; gamemode's own governor switch would fight it.
+      # Renice while a game runs. The yami shell registers the focused game
+      # itself (settings → games → GameMode) and switches power-profiles-daemon
+      # to performance and back (→ "performance" profile), so gamemode carries
+      # no ppd hooks: they flipped the profile on every focus change and
+      # fought the shell's. ppd owns EPP and the governor; gamemode's own
+      # governor switch would fight it.
       gamemode = {
         enable = true;
-        settings = {
-          general = {
-            renice = 10;
-            desiredgov = "powersave";
-            defaultgov = "powersave";
-          };
-          custom = {
-            start = "${pkgs.power-profiles-daemon}/bin/powerprofilesctl set performance";
-            end = "${pkgs.power-profiles-daemon}/bin/powerprofilesctl set balanced";
-          };
+        settings.general = {
+          renice = 10;
+          desiredgov = "powersave";
+          defaultgov = "powersave";
         };
       };
     };
@@ -115,11 +112,8 @@
       wfhelper
       ygo-omega
       ygo-omega-desktop
+      self.packages.${pkgs.stdenv.hostPlatform.system}.cubi
     ];
-
-    # Default Minecraft server port, for Cubi's servers; one more per extra
-    # server running at once. Wired LAN only.
-    networking.firewall.interfaces.eno1.allowedTCPPorts = [25565];
 
     persistence.data.directories = [
       # WFHelper's login session, overlay settings and stats history.

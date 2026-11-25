@@ -15,8 +15,8 @@
       # local .flatpak bundle, which has no URL to install from.
       packages = [
         "dev.zed.Zed"
+        "io.github.flattool.Warehouse"
         "org.prismlauncher.PrismLauncher"
-        "org.videolan.VLC"
       ];
 
       # Every Flatpak renders with the Mesa in its runtime's GL extension
@@ -47,8 +47,11 @@
       #   Brave's Safe Storage key among it.
       # Each keeps only the folders it works in. Files elsewhere still open
       # through the portal's file chooser.
-      # io.github.mujo.RobloxManager is left as its manifest has it: it is
-      # built on flatpak-spawn --host.
+      # io.github.mujo.RobloxManager and io.github.flattool.Warehouse are left
+      # as their manifests have them: both are built on flatpak-spawn --host
+      # (Warehouse manages the Flatpaks through it).
+      # devices=all (every raw device node, hidraw/i2c among them) only where
+      # it is used: the GPU is enough for the editors (Vesktop: discord.nix).
       overrides = let
         noEscape = {"org.freedesktop.Flatpak" = "none";};
         noKeyring = {"org.freedesktop.secrets" = "none";};
@@ -60,14 +63,16 @@
         "com.vscodium.codium" = {
           # its terminal is the sandbox's shell now, not the host's
           Context.filesystems = ["!host" "~/Projects"];
+          Context.devices = ["!all" "dri"];
           "Session Bus Policy" = noEscape // noKeyring;
         };
-        # Its whole job is flatpak-spawn --host; Nix installs the Flatpaks
-        # here. Without the escape it cannot manage anything: uninstall it.
-        "io.github.flattool.Warehouse"."Session Bus Policy" = noEscape;
-        "org.videolan.VLC" = {
-          Context.filesystems = ["!host" "xdg-videos:ro" "xdg-music:ro" "xdg-download:ro" "xdg-pictures:ro" "/run/media:ro"];
-          "Session Bus Policy" = noKeyring;
+        # As VSCodium: its terminal and language servers (downloaded, run
+        # with its rights) stay in the sandbox, and it sees ~/Projects only,
+        # not ~/nixconf (which root builds) or the keyring.
+        "dev.zed.Zed" = {
+          Context.filesystems = ["!home" "!host" "~/Projects"];
+          Context.devices = ["!all" "dri"];
+          "Session Bus Policy" = noEscape // noKeyring;
         };
         "md.obsidian.Obsidian" = {
           # its vaults (obsidian.json)

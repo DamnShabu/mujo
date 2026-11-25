@@ -20,15 +20,17 @@ fi
 
 CANARY="MUJO_CANARY_$(date +%s)_$$"
 
-# 1. /tmp is persistent here, so a secret dropped there is a disk secret.
+# 1. A secret dropped in /tmp must stay in RAM: /tmp is tmpfs (its own
+#    mount, or the tmpfs root's).
+tmpfs=$(findmnt -no FSTYPE --target /tmp 2>/dev/null)
+if [ "$tmpfs" = tmpfs ]; then
+  pass "/tmp is tmpfs: nothing written there reaches disk"
+else
+  fail "/tmp is on ${tmpfs:-an unknown filesystem}, not tmpfs — its files reach disk"
+fi
 tmp_canary=$(mktemp /tmp/mujo-canary.XXXXXX)
 printf '%s\n' "$CANARY" > "$tmp_canary"
 sync
-if grep -qsr -- "$CANARY" /persist/system/tmp 2>/dev/null; then
-  fail "A secret written to /tmp is readable from persistent storage ($tmp_canary)"
-else
-  pass "/tmp does not expose its contents to persistent storage"
-fi
 rm -f "$tmp_canary"
 
 # 2. Deep sweep: the canary must not have landed anywhere else on disk.

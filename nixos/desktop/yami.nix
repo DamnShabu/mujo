@@ -14,6 +14,43 @@
     ...
   }: let
     shell = "${config.programs.yami.package}/bin/yami-shell";
+
+    # A yami recolouring template (its docs/CONFIG.md, «templates»): the
+    # fish prompt and syntax colours from the shell's palette, which the
+    # prompt (modules/wrappers/fish.nix) re-reads when this file changes.
+    # Written on every theme change and at every shell start (below).
+    fishTemplate = pkgs.writeText "yami-template-fish" ''
+      # yami-output: ~/.config/fish/yami-colors.fish
+      # yami: written by yami recolor from nixos/desktop/yami.nix, do not edit.
+      set -g mujo_prompt_color_accent {{accent.strip}}
+      set -g mujo_prompt_color_cwd {{bright.strip}}
+      set -g mujo_prompt_color_bg {{surface.strip}}
+      set -g mujo_prompt_color_text {{text.strip}}
+      set -g mujo_prompt_color_error {{color9.strip}}
+      set -g mujo_prompt_color_git {{color13.strip}}
+      set -g mujo_prompt_color_nix {{color12.strip}}
+      set -g fish_color_normal {{text.strip}}
+      set -g fish_color_command {{bright.strip}}
+      set -g fish_color_keyword {{accent.strip}}
+      set -g fish_color_param {{text.strip}}
+      set -g fish_color_option {{textDim.strip}}
+      set -g fish_color_quote {{color10.strip}}
+      set -g fish_color_redirection {{color14.strip}}
+      set -g fish_color_end {{accent.strip}}
+      set -g fish_color_operator {{accent.strip}}
+      set -g fish_color_escape {{color14.strip}}
+      set -g fish_color_comment {{textFaint.strip}}
+      set -g fish_color_autosuggestion {{textFaint.strip}}
+      set -g fish_color_error {{color9.strip}}
+      set -g fish_color_valid_path --underline
+      set -g fish_color_selection --background={{selection.strip}}
+      set -g fish_color_search_match --background={{selection.strip}}
+      set -g fish_pager_color_prefix {{bright.strip}} --bold
+      set -g fish_pager_color_completion {{text.strip}}
+      set -g fish_pager_color_description {{textDim.strip}}
+      set -g fish_pager_color_progress {{onAccent.strip}} --background={{accent.strip}}
+      set -g fish_pager_color_selected_background --background={{selection.strip}}
+    '';
   in {
     imports = [inputs.yami.nixosModules.default];
 
@@ -21,7 +58,7 @@
       enable = true;
       # Its lock screen with a "data locked" mode (yami-data-unlock.patch):
       # while /run/mujo/data-locked exists, the password goes to
-      # $YAMI_DATA_UNLOCK, which opens the encrypted data, and "guest" logs
+      # mujo-data-unlock, which opens the encrypted data, and "guest" logs
       # out straight into the guest account. Otherwise it is yami's lock as before.
       # The login screen's "guest" button logs in the separate guest account
       # (yami-greet-guest.patch; the account is in data-lock.nix).
@@ -29,7 +66,12 @@
         src = pkgs.applyPatches {
           name = "yami-source";
           src = inputs.yami;
-          patches = [./yami-data-unlock.patch];
+          # The dock opened terminal apps in a hardcoded kitty; foot here.
+          # yami-games-nix.patch: the shell sees the Nix-installed yami-niri as
+          # the fork (it looked only for yami-niri.sh's ~/.local/bin link, so
+          # it never wrote allow-tearing), and GameMode gets the game's pid,
+          # not xwayland-satellite's (niri reports that one for X11 windows).
+          patches = [./yami-data-unlock.patch ./yami-dock-foot.patch ./yami-games-nix.patch];
         };
         modules =
           lib.getAttrs ["yami-files" "yami-view" "yami-play" "yami-shot"] inputs.yami.inputs
@@ -50,7 +92,7 @@
         enable = true;
         user = config.preferences.user.name;
       };
-      # Its kitty would collide with our wrapped one (selfpkgs.terminal).
+      # Its kitty would sit next to our wrapped foot (selfpkgs.terminal).
       apps = false;
     };
     # The login screen's niri gets the session's input and outputs (mouse
@@ -91,9 +133,19 @@
       # NixOS gives every unit a PATH of coreutils & co., which hides the
       # session's: no fc-match means no fonts (no text at all), and the apps
       # it launches get that PATH too. Keep the session's (niri imports it).
-      environment.PATH = lib.mkForce null;
+      environment = {
+        PATH = lib.mkForce null;
+        # yami's recolor sets GTK 4's look (fonts, cursor, accent, dark) with
+        # `gsettings`, which knows no schema here and silently did nothing:
+        # libadwaita and the portal kept the dconf defaults of gtk.nix.
+        # Added to the schema search, not instead of it.
+        GSETTINGS_SCHEMA_DIR = pkgs.glib.getSchemaPath pkgs.gsettings-desktop-schemas;
+      };
       serviceConfig = {
         ExecStartPre = pkgs.writeShellScript "yami-shell-take-over" ''
+          # niri on its locked config (data-lock.nix) starts no copy: the
+          # lock screen goes up now, not after the wait below.
+          [ -e "$XDG_RUNTIME_DIR/mujo-niri-locked" ] && exit 0
           # ponytail: fixed 5s wait for niri's copy, also paid on a restart
           # with no shell running (crash, `yami msg quit`).
           for _ in $(seq 50); do ${shell} msg ping >/dev/null 2>&1 && break; sleep 0.1; done
@@ -103,7 +155,9 @@
         ExecStart = "${shell} run";
         # The shell publishes the login screen's look only when a setting
         # changes; publish it at every start too, so it is never stale.
-        ExecStartPost = "-${shell} login sync";
+        # Templates (fishTemplate) write into ~/.config, which is tmpfs: a
+        # theme change is rare, so write them at every start as well.
+        ExecStartPost = ["-${shell} login sync" "-${shell} recolor --templates"];
         Restart = "on-failure";
         RestartSec = 1;
         # Apps the shell launches are its children, in this unit's cgroup.
@@ -160,6 +214,14 @@
     # the login screen runs before anyone's data is open.
     persistence.directories = ["/var/lib/yami-greet"];
 
+    # foot refuses a config whose include is missing: empty until yami's
+    # first recolor fills it.
+    systemd.user.tmpfiles.rules = [
+      "f %h/.config/foot/yami-colors.ini 0644 - - -"
+      "d %h/.config/yami/templates 0755 - - -"
+      "L+ %h/.config/yami/templates/fish - - - - ${fishTemplate}"
+    ];
+
     # Unencrypted (persistence.plain): the lock screen that unlocks the data
     # is this shell, and it should look like itself before the unlock too.
     persistence.plain.directories = [
@@ -170,9 +232,12 @@
       # niri falls back, and yami writes it again under the same name,
       # which niri doesn't reload on.
       ".local/share/icons"
-      # yami-colors.conf, which kitty includes (modules/wrappers/kitty.nix):
+      # yami-colors.ini, which foot includes (modules/wrappers/foot.nix):
       # yami writes it only on a theme change, not at start.
-      ".config/kitty"
+      ".config/foot"
+      # btop's yami theme and its color_theme line, also written only on a
+      # theme change.
+      ".config/btop"
       ".cache/yami"
     ];
   };

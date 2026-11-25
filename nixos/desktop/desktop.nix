@@ -25,6 +25,31 @@
         Type = "exec";
         Nice = 19;
         IOSchedulingClass = "idle";
+        # Only reads. Root for the nix-daemon socket (allowed-users is
+        # wheel), with no capabilities and nothing writable.
+        CapabilityBoundingSet = "";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        PrivateNetwork = true;
+        RestrictAddressFamilies = "AF_UNIX";
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        ProtectProc = "invisible";
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        SystemCallArchitectures = "native";
+        # mincore: how vmtouch sees what is cached; not in @system-service.
+        SystemCallFilter = ["@system-service" "mincore" "~@privileged"];
         ExecStart = pkgs.writeShellScript "warm-page-cache" ''
           ${config.nix.package}/bin/nix-store -qR /run/current-system |
             ${pkgs.findutils}/bin/xargs ${pkgs.vmtouch}/bin/vmtouch -tq
@@ -59,8 +84,11 @@
     # a store path), so a switch never reaches it. niri.service's ExecReload
     # loads the new generation's config, but NixOS's switch doesn't reload
     # user units: do it here. Never restart: that ends the session.
+    # Not before the data's unlock: niri runs without key bindings until
+    # then, and the reload would bring them back (nixos/security/data-lock.nix).
     system.userActivationScripts.niriReload = ''
-      if ${pkgs.systemd}/bin/systemctl --user is-active -q niri.service; then
+      if ${pkgs.systemd}/bin/systemctl --user is-active -q niri.service &&
+        ! [ -e "/run/user/$(id -u)/mujo-niri-locked" ]; then
         ${pkgs.systemd}/bin/systemctl --user reload niri.service || true
       fi
     '';
@@ -98,10 +126,13 @@
       pkgs.wl-clipboard
       pkgs.cliphist
       pkgs.xdg-utils
-      pkgs.nautilus
     ];
 
     services.gvfs.enable = true;
+
+    # yami-files is the file manager; without this folders open in whatever
+    # claims inode/directory first (VSCodium).
+    xdg.mime.defaultApplications."inode/directory" = "yami-files.desktop";
 
     # NixOS turns speech-dispatcher on by default; nothing here uses TTS, and it
     # drags in espeak-ng -> mbrola-voices (645 MB) plus a resident user daemon.

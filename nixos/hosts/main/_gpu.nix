@@ -51,8 +51,10 @@
   # Who can drive it: the daemon's socket is /run/lactd.sock, mode 0660, group
   # wheel -- so any unsandboxed process running as the user can change fan and
   # power limits. Sandboxed ones cannot: native-sandbox mounts a fresh tmpfs on
-  # /run and Flatpak never shows it. That is no new privilege for this user,
-  # who can already rebuild the system without a password (general.nix).
+  # /run and Flatpak never shows it, and the guest is not wheel.
+  # ponytail: accepted, the GUI needs it; fan/power limits from a user
+  # process are a hardware nuisance, not root. An empty admin group in
+  # /etc/lact/config.yaml if that matters.
   services.lact.enable = true;
   # The daemon rewrites /etc/lact/config.yaml when settings change in the GUI.
   # Persist the directory, not the file: a bind-mounted single file breaks the

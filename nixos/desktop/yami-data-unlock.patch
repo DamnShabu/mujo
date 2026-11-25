@@ -13,9 +13,9 @@
 +}
 +
 +/// mujo: данные (/persist) ещё зашифрованы. Пароль тогда идёт не в PAM, а помощнику
-+/// $YAMI_DATA_UNLOCK на stdin: он открывает данные, код 0 — открыл
-+fn data_helper() -> Option<std::ffi::OsString> {
-+    std::env::var_os("YAMI_DATA_UNLOCK").filter(|h| !h.is_empty())
++/// mujo-data-unlock на stdin (путь root, не из окружения сеанса): он открывает данные, код 0 — открыл
++fn data_helper() -> Option<&'static str> {
++    Some("/run/current-system/sw/bin/mujo-data-unlock").filter(|h| std::path::Path::new(h).exists())
 +}
 +
 +pub fn data_locked() -> bool {

@@ -1,7 +1,7 @@
 # RTK — Rust Token Killer
 
-**Usage**: Token-optimized CLI proxy for shell commands. Applies to every agent that
-reads `.agents/rules/` — Claude Code.
+**Usage**: Token-optimized CLI proxy for shell commands. Applies to every coding agent
+that reads `.agents/rules/`.
 
 ## Rule
 

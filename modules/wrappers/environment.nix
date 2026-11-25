@@ -42,7 +42,7 @@
       pkgs.mprocs
       pkgs.nh
       pkgs.lf
-      pkgs.git
+      selfpkgs.git
       pkgs.gh
       selfpkgs.nix-check-bin
       selfpkgs.jprocsall
@@ -53,7 +53,7 @@
   flake.wrappers.terminal = {pkgs, ...}: let
     selfpkgs = self.packages."${pkgs.stdenv.hostPlatform.system}";
   in {
-    imports = [self.wrapperModules.kitty];
+    imports = [self.wrapperModules.foot];
     shell = lib.getExe selfpkgs.environment;
   };
 

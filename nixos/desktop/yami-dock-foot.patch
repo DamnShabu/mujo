@@ -1,0 +1,11 @@
+--- a/shell/src/dock.rs
++++ b/shell/src/dock.rs
+@@ -453,7 +453,7 @@
+         }
+         let mut argv = icons::exec_argv(&it.exec);
+         if it.terminal {
+-            argv.insert(0, "kitty".into());
++            argv.insert(0, "foot".into());
+         }
+         App::spawn(&argv);
+         self.st.dock_bounce.retain(|b| b.0 != it.id);
