@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 # Shared helpers for the Mujo security acceptance suite.
 #
 # Rule for this suite: a check either proves the invariant holds or it FAILS.

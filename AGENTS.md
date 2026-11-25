@@ -91,7 +91,7 @@ tools/graphify/   graphify install & upgrade scripts
 
 ## AI ASSISTANTS
 
-Claude Code (`nixos/apps/claude-code.nix`) is the only agent installed:
+Claude Code (`nixos/apps/claude-code.nix`) and pi (`nixos/apps/pi.nix`) are the agents installed:
 
 - **`.agents/` is the agent tree.** `.agents/rules/*.md` holds shared rules
   (`~/.agents` is persisted in `nixos/core/general.nix`); `rtk.md` there mandates prefixing
