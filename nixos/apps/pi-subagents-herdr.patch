@@ -1,0 +1,182 @@
+--- a/pi-extension/subagents/index.ts
++++ b/pi-extension/subagents/index.ts
+@@ -508,10 +508,10 @@
+     content: [
+       {
+         type: "text" as const,
+-        text: `Subagents require tmux. ${muxSetupHint()}`,
++        text: `Subagents require herdr or tmux. ${muxSetupHint()}`,
+       },
+     ],
+-    details: { error: "tmux not available" },
++    details: { error: "no multiplexer (herdr or tmux) available" },
+   };
+ }
+ 
+@@ -1008,7 +1008,7 @@
+   } catch (error: any) {
+     return {
+       error:
+-        `Failed to deliver message to subagent "${running.name}" via tmux: ` +
++        `Failed to deliver message to subagent "${running.name}": ` +
+         `${error?.message ?? String(error)}`,
+     };
+   }
+--- a/pi-extension/subagents/tmux.ts
++++ b/pi-extension/subagents/tmux.ts
+@@ -1,5 +1,5 @@
+ /**
+- * tmux surface layer — the only terminal multiplexer this extension supports.
++ * Surface layer: tmux, or herdr when pi runs inside a herdr pane.
+  *
+  * Everything the extension does to a pane goes through the small API in this
+  * file: create/split a pane, type a command into it, read its screen, close
+@@ -47,12 +47,82 @@
+   return !!process.env.TMUX && hasCommand("tmux");
+ }
+ 
++/**
++ * True inside a herdr pane with the herdr binary on PATH. herdr injects
++ * HERDR_ENV=1 and the caller's pane id into every pane it manages.
++ */
++export function isHerdrAvailable(): boolean {
++  return process.env.HERDR_ENV === "1" && !!process.env.HERDR_PANE_ID && hasCommand("herdr");
++}
++
+ export function isMuxAvailable(): boolean {
+-  return isTmuxAvailable();
++  return isHerdrAvailable() || isTmuxAvailable();
+ }
+ 
+ export function muxSetupHint(): string {
+-  return "Start pi inside tmux (`tmux new -A -s pi 'pi'`).";
++  return "Start pi inside herdr (`herdr`, then `pi` in a pane) or tmux (`tmux new -A -s pi 'pi'`).";
++}
++
++// ── herdr backend ──
++//
++// herdr pane ids look like `w1:p3`; tmux's start with `%`. Operations on an
++// existing surface dispatch on that shape, so a pane is always driven by the
++// multiplexer that made it.
++
++function isHerdrSurface(surface: string): boolean {
++  return !surface.startsWith("%");
++}
++
++function herdrJson(args: string[]): any {
++  const out = execFileSync("herdr", args, { encoding: "utf8" });
++  return JSON.parse(out).result;
++}
++
++/** Subagent panes this process created, for choosing where to split next. */
++const herdrSurfaces = new Set<string>();
++
++/**
++ * First subagent: a right split off the parent pi's pane. Later ones split
++ * the tallest live subagent pane down, stacking them in one column beside
++ * the parent instead of halving the parent again on every spawn.
++ */
++function herdrCreateSurface(
++  name: string,
++  direction: "left" | "right" | "up" | "down",
++  fromSurface?: string,
++): string {
++  const parent = fromSurface ?? process.env.HERDR_PANE_ID!;
++  let target = parent;
++  let dir = direction === "left" || direction === "right" ? "right" : "down";
++
++  if (!fromSurface && herdrSurfaces.size > 0) {
++    try {
++      const panes: any[] = herdrJson(["pane", "layout", "--pane", parent]).layout.panes;
++      let best: any;
++      for (const p of panes) {
++        if (herdrSurfaces.has(p.pane_id) && (!best || p.rect.height > best.rect.height)) best = p;
++      }
++      if (best) {
++        target = best.pane_id;
++        dir = "down";
++      }
++    } catch {
++      // Layout is a placement hint only; fall back to splitting the parent.
++    }
++  }
++
++  const pane = herdrJson([
++    "pane", "split", target, "--direction", dir, "--cwd", process.cwd(), "--no-focus",
++  ]).pane.pane_id as string;
++  herdrSurfaces.add(pane);
++  try {
++    execFileSync("herdr", ["pane", "rename", pane, name], { stdio: "ignore" });
++  } catch {}
++  return pane;
++}
++
++function herdrRead(surface: string, lines: number): string[] {
++  return ["pane", "read", surface, "--source", "recent-unwrapped", "--lines", String(Math.max(1, lines))];
+ }
+ 
+ function requireTmux(): void {
+@@ -114,7 +184,8 @@
+  * Returns the new pane id (e.g. `%12`).
+  */
+ export function createSurface(name: string): string {
+-  void name; // tmux panes are not named; the pi process inside shows its own title.
++  if (isHerdrAvailable()) return herdrCreateSurface(name, "right");
++  // tmux panes are not named; the pi process inside shows its own title.
+   return createSurfaceSplit(name, "right", process.env.TMUX_PANE);
+ }
+ 
+@@ -127,7 +198,7 @@
+   direction: "left" | "right" | "up" | "down",
+   fromSurface?: string,
+ ): string {
+-  void name;
++  if (isHerdrAvailable()) return herdrCreateSurface(name, direction, fromSurface);
+   requireTmux();
+ 
+   const args = ["split-window", "-d"];
+@@ -159,6 +230,11 @@
+  * then submitted with Enter.
+  */
+ export function sendCommand(surface: string, command: string): void {
++  if (isHerdrSurface(surface)) {
++    execFileSync("herdr", ["pane", "send-text", surface, command], { stdio: "ignore" });
++    execFileSync("herdr", ["pane", "send-keys", surface, "enter"], { stdio: "ignore" });
++    return;
++  }
+   requireTmux();
+   execFileSync("tmux", ["send-keys", "-t", surface, "-l", command], { encoding: "utf8" });
+   execFileSync("tmux", ["send-keys", "-t", surface, "Enter"], { encoding: "utf8" });
+@@ -206,6 +282,9 @@
+  * Read the screen contents of a pane (sync).
+  */
+ export function readScreen(surface: string, lines = 50): string {
++  if (isHerdrSurface(surface)) {
++    return execFileSync("herdr", herdrRead(surface, lines), { encoding: "utf8" });
++  }
+   requireTmux();
+   return execFileSync(
+     "tmux",
+@@ -220,6 +299,10 @@
+  * Read the screen contents of a pane (async).
+  */
+ export async function readScreenAsync(surface: string, lines = 50): Promise<string> {
++  if (isHerdrSurface(surface)) {
++    const { stdout } = await execFileAsync("herdr", herdrRead(surface, lines), { encoding: "utf8" });
++    return stdout;
++  }
+   requireTmux();
+   const { stdout } = await execFileAsync(
+     "tmux",
+@@ -233,6 +316,11 @@
+  * Close a pane.
+  */
+ export function closeSurface(surface: string): void {
++  if (isHerdrSurface(surface)) {
++    herdrSurfaces.delete(surface);
++    execFileSync("herdr", ["pane", "close", surface], { stdio: "ignore" });
++    return;
++  }
+   requireTmux();
+   execFileSync("tmux", ["kill-pane", "-t", surface], { encoding: "utf8" });
+   rebalanceSurfaces();

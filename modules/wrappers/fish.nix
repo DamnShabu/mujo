@@ -27,30 +27,39 @@
         function fish_prompt
             set -l last_status $status
 
-            # Dynamic theme colors (fallback to palette defaults)
+            # Colours from yami's palette: its recolor writes them from the
+            # template in nixos/desktop/yami.nix, re-read here when it changes,
+            # so a theme change retints open shells too. Until it has, the
+            # terminal's ANSI colours, which yami also sets (foot).
+            set -l yami_colors ~/.config/fish/yami-colors.fish
+            if test -r $yami_colors
+                set -l mtime (path mtime $yami_colors)
+                if test "$mtime" != "$__yami_colors_mtime"
+                    source $yami_colors
+                    set -g __yami_colors_mtime $mtime
+                end
+            end
+
             set -l c_accent $mujo_prompt_color_accent
-            test -n "$c_accent"; or set c_accent "5cc2ff"
+            test -n "$c_accent"; or set c_accent brcyan
 
             set -l c_error $mujo_prompt_color_error
-            test -n "$c_error"; or set c_error "f07178"
-
-            set -l c_dim $mujo_prompt_color_dim
-            test -n "$c_dim"; or set c_dim "565d68"
+            test -n "$c_error"; or set c_error brred
 
             set -l c_cwd $mujo_prompt_color_cwd
-            test -n "$c_cwd"; or set c_cwd "e5c07b"
+            test -n "$c_cwd"; or set c_cwd brcyan
 
             set -l c_bg $mujo_prompt_color_bg
-            test -n "$c_bg"; or set c_bg "242831"
+            test -n "$c_bg"; or set c_bg black
 
             set -l c_fg $mujo_prompt_color_text
-            test -n "$c_fg"; or set c_fg "abb2bf"
+            test -n "$c_fg"; or set c_fg brwhite
 
             set -l c_git $mujo_prompt_color_git
-            test -n "$c_git"; or set c_git "c678dd"
+            test -n "$c_git"; or set c_git brmagenta
 
             set -l c_nix $mujo_prompt_color_nix
-            test -n "$c_nix"; or set c_nix "56b6c2"
+            test -n "$c_nix"; or set c_nix brblue
 
             # Line 1: Rounded pills
             # Remote SSH session or root user indicator
@@ -284,11 +293,6 @@
         abbr -a jcu 'journalctl --user'
         abbr -a jcuf 'journalctl --user -f'
         abbr -a jce 'journalctl -xe'
-
-        # Graphify
-        abbr -a gqu 'graphify query'
-        abbr -a gup 'graphify update .'
-        abbr -a gex 'graphify explain'
       '';
   };
 }

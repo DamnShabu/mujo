@@ -2,9 +2,28 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 
-    # Fast-moving packages (claude-code); bump alone with
+    # Fast-moving packages (claude-code, pi-coding-agent); bump alone with
     # `nix flake lock --update-input unstable`.
     unstable.url = "github:nixos/nixpkgs/nixos-unstable";
+
+    # pi's preset (nixos/apps/pi.nix): copied pieces, not pi packages, so
+    # nothing is installed with npm at runtime.
+    pi-config = {
+      url = "github:amosblomqvist/pi-config";
+      flake = false;
+    };
+    pi-interactive-subagents = {
+      url = "github:amosblomqvist/pi-interactive-subagents";
+      flake = false;
+    };
+    pi-learn = {
+      url = "github:amosblomqvist/learn";
+      flake = false;
+    };
+    ponytail = {
+      url = "github:DietrichGebert/ponytail";
+      flake = false;
+    };
 
     # The framework I use to structure the flake, module imports are automatic via custom function below
     flake-parts.url = "github:hercules-ci/flake-parts";
@@ -52,8 +71,10 @@
       inputs.pre-commit.follows = "git-hooks";
     };
 
+    # Pinned to a rev: it sets kernel and sysctl policy as root, and a branch
+    # changed that on every `nix flake update`. Bump by hand, read the diff.
     nix-mineral = {
-      url = "github:cynicsketch/nix-mineral";
+      url = "github:cynicsketch/nix-mineral/f51b73450de0ee5367e4a38d8ae96bc1c17c347f";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-parts.follows = "flake-parts";
     };
@@ -66,6 +87,12 @@
     yami = {
       url = "github:Trendorin/yami/dad643915fc4048df8b4005acc3ff8eab15b610a";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+    # yami's niri: patches for niri v26.04 and the smithay it pins, built
+    # in modules/wrappers/niri.nix. Pinned to a rev for the same reason as yami.
+    yami-niri = {
+      url = "github:Trendorin/yami-niri/b2fd6f6df7b088c74bdf357ad9d679aef78ec527";
+      flake = false;
     };
   };
 

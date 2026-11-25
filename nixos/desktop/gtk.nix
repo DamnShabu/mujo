@@ -87,6 +87,12 @@
       pkgs.gnome-themes-extra
     ];
 
+    # gtk3/gtk4 ship their demo apps' launchers (Widget Factory, Icon
+    # Browser, Demo, Node/Print Editor); keep the libraries, drop those.
+    environment.extraSetup = ''
+      rm -f $out/share/applications/{gtk3-demo,gtk3-icon-browser,gtk3-widget-factory,org.gtk.Demo4,org.gtk.gtk4.NodeEditor,org.gtk.PrintEditor4,org.gtk.WidgetFactory4}.desktop
+    '';
+
     systemd.user.tmpfiles.rules = [
       "L+ %h/.local/share/themes/${themeName} - - - - ${themePackage}/share/themes/${themeName}"
       "L+ %h/.local/share/icons/${iconThemeName} - - - - ${iconThemePackage}/share/icons/${iconThemeName}"

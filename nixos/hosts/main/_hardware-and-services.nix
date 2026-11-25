@@ -76,6 +76,23 @@
   systemd.services.coolercontrold = {
     wantedBy = ["multi-user.target"];
     environment.CC_SERVICE_DIR = "/run/systemd/system";
+    # Root daemon, root's own web API: loopback only, even if a config
+    # change ever binds it wider, and a read-only view of the rest.
+    serviceConfig = {
+      IPAddressDeny = "any";
+      IPAddressAllow = "localhost";
+      ProtectHome = true;
+      PrivateTmp = true;
+      ProtectKernelLogs = true;
+      ProtectControlGroups = true;
+      ProtectClock = true;
+      ProtectHostname = true;
+      RestrictNamespaces = true;
+      RestrictRealtime = true;
+      RestrictSUIDSGID = true;
+      LockPersonality = true;
+      SystemCallArchitectures = "native";
+    };
   };
   # AUXTIN4 is an unconnected input that spikes to 127 C, which aborts fan
   # calibration. coolercontrold honours lm-sensors `ignore` (read at startup).

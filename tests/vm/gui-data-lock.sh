@@ -39,6 +39,12 @@ guest() { vnc move 10 10 pause 0.3 move 640 569 pause 0.3 click 1; sleep 12; }
 shot 1-boot
 check "boot: data closed" "$locked_data"
 check "boot: session starts locked" "$session_locked"
+check "boot: no Secure Boot keys while locked" "! mountpoint -q /var/lib/sbctl && ! [ -e /var/lib/sbctl/keys ]"
+# before the unlock no process of the user's but the session's own: niri
+# takes no key bindings (a keyboard got a terminal in the moment before the
+# lock), and the shell's unlock helper is not taken from the environment
+check "boot: niri without key bindings" "[ -e /run/user/1000/mujo-niri-locked ] && pgrep -u 1000 -f 'niri --session --config' >/dev/null"
+check "boot: unlock helper not in the session environment" "! tr '\\\\0' '\\\\n' < /proc/\$(pgrep -u 1000 -x yami-shell | head -1)/environ | grep -q YAMI_DATA_UNLOCK"
 
 # the lock screen's guest never unlocks this session: one click logs it out
 # and the login screen starts the guest account by itself
@@ -62,9 +68,18 @@ check "login wrong password: data closed" "$locked_data"
 vnc type secretsecret key enter; sleep 15; shot 5-login-password
 check "login password: data open" "$open_data"
 check "login password: session not locked" "! $session_locked"
+# pi's preset (nixos/apps/pi.nix) is linked once ~/.pi is bound, fresh disk included
+check "login password: pi preset linked" "a=\$(getent passwd 1000 | cut -d: -f6)/.pi/agent && [ \$(readlink \$a/extensions) = /etc/pi-agent/extensions ] && [ \$(readlink \$a/skills) = /etc/pi-agent/skills ] && [ \$(readlink \$a/agents) = /etc/pi-agent/agents ]"
+check "login password: Secure Boot keys from the data volume" "mountpoint -q /var/lib/sbctl && [ -e /persist/userdata/sbctl/keys/db/db.key ]"
+# With the data already open, the helper still checks the password: it once
+# answered "ok" to anything then, and the lock screen trusts that answer.
+# socat: the VM's own, the one the PAM hook runs.
+check "unlock helper: wrong password refused while open" "s=\$(grep -o '/nix/store/[^ ]*/bin/socat' \$(grep -o '/nix/store/[^ ]*mujo-data-unlock-pam' /etc/pam.d/greetd)) && ! printf wrong | \$s -t 120 - UNIX-CONNECT:/run/mujo-unlock.sock | grep -qx ok"
+check "unlock helper: lock file root-only" "[ \$(stat -c %a /run/mujo-priv) = 700 ]"
 
 logout; shot 6-logout
 check "logout: data closed again" "$locked_data"
+check "logout: Secure Boot keys gone" "! mountpoint -q /var/lib/sbctl"
 
 guest; shot 7-login-guest
 check "login-screen guest: the guest account's session" "loginctl list-sessions --no-legend | grep -q ' 1001 guest '"

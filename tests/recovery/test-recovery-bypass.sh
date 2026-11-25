@@ -33,21 +33,28 @@ else
   fail "'nohibernate' is absent from /proc/cmdline — RAM could be written to swap on suspend"
 fi
 
-# 4. Bootloader state. Which check applies depends on which loader is live, and
-#    the repo ships GRUB by default (see AGENTS.md).
-if [ -d /sys/firmware/efi/efivars ] && command -v bootctl >/dev/null 2>&1 &&
-   bootctl status >/dev/null 2>&1 && [ -d /boot/loader/entries ]; then
-  if grep -rqs '^editor[[:space:]]*no' /boot/loader/loader.conf; then
+# 4. Bootloader state. systemd-boot (lanzaboote) sets LoaderInfo, readable
+#    without root; bootctl needs root, and lanzaboote writes no
+#    loader/entries, so neither can tell which loader is live.
+efi=/sys/firmware/efi/efivars
+gv=8be4df61-93ca-11d2-aa0d-00e098032b8c
+if ls "$efi"/LoaderInfo-* >/dev/null 2>&1; then
+  if [ ! -r /boot/loader/loader.conf ]; then
+    skip "/boot is root-only (umask=0077); re-run as root to check loader.conf's editor setting"
+  elif grep -Eqs '^editor[[:space:]]+(no|false|0)' /boot/loader/loader.conf; then
     pass "systemd-boot kernel command-line editing is disabled"
   else
     fail "systemd-boot allows command-line editing — 'e' then init=/bin/sh is a root shell"
   fi
 
-  sb=$(bootctl status 2>/dev/null | grep -i 'Secure Boot:' | head -1 || true)
-  case "$sb" in
-    *enabled*) pass "Secure Boot is enabled" ;;
-    *)         skip "Secure Boot is not enabled (security.mujo.boot.secureBoot = false by design; see docs/physical-security.md §2a)" ;;
-  esac
+  # SecureBoot/SetupMode efivars: 4 attribute bytes, then the value.
+  sb=$(od -An -tu1 -j4 -N1 "$efi/SecureBoot-$gv" 2>/dev/null | tr -d ' ')
+  setup=$(od -An -tu1 -j4 -N1 "$efi/SetupMode-$gv" 2>/dev/null | tr -d ' ')
+  if [ "$sb" = 1 ] && [ "$setup" = 0 ]; then
+    pass "Secure Boot is enforced (user mode)"
+  else
+    fail "Secure Boot is not enforced (SecureBoot=${sb:-?}, SetupMode=${setup:-?}; docs/physical-security.md §2a)"
+  fi
 else
   skip "systemd-boot is not the active loader — GRUB is live, so physical access is root access (AGENTS.md)"
 fi
@@ -58,7 +65,7 @@ if [ -r /sys/kernel/security/lockdown ]; then
   mode=$(sed -n 's/.*\[\(.*\)\].*/\1/p' /sys/kernel/security/lockdown)
   case "$mode" in
     integrity | confidentiality) pass "kernel lockdown is active ($mode)" ;;
-    *) skip "kernel lockdown is '$mode' — it takes effect with Secure Boot, which is off by design" ;;
+    *) skip "kernel lockdown is '$mode' — known gap: modules are unsigned until their certificates are in the kernel, so lockdown would refuse them (docs/physical-security.md)" ;;
   esac
 else
   skip "kernel lockdown is not exposed by this kernel"

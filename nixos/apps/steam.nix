@@ -42,12 +42,9 @@
     system.activationScripts.steamFlatpakCompat = lib.stringAfter ["users"] ''
       USER_HOME="${config.preferences.user.home}"
       STEAM_FLATPAK="$USER_HOME/.var/app/com.valvesoftware.Steam/.steam"
-      mkdir -p "$STEAM_FLATPAK"
-      # Only the directories mkdir may just have created. This was `chown -R`
-      # over all of ~/.var/app, i.e. every Flatpak's data including the Steam
-      # library, walked on every boot and every rebuild.
-      chown ${user}:users "$USER_HOME/.var" "$USER_HOME/.var/app" \
-        "$USER_HOME/.var/app/com.valvesoftware.Steam" "$STEAM_FLATPAK"
+      # As the user, never root: the sandbox can write these directories, and
+      # a symlink planted there made root's mkdir/chown follow it anywhere.
+      ${pkgs.util-linux}/bin/runuser -u ${user} -- mkdir -p "$STEAM_FLATPAK"
       if [ -L "$USER_HOME/.steam" ]; then
         if [ ! -e "$USER_HOME/.steam" ]; then
           ln -sfn "$STEAM_FLATPAK" "$USER_HOME/.steam"

@@ -40,6 +40,13 @@
           (_: {
             dhcpV4Config.SendHostname = false;
             dhcpV6Config.SendHostname = false;
+            # networkd sets these per interface itself, so the sysctls
+            # below (all/default) never reached eno1: its global address
+            # carried the MAC (EUI-64) and no temporary addresses.
+            # Over networking.tempAddresses' "kernel" (leave it to the sysctl).
+            networkConfig.IPv6PrivacyExtensions = lib.mkForce "yes";
+            networkConfig.IPv6LinkLocalAddressGenerationMode = "stable-privacy";
+            ipv6AcceptRAConfig.Token = "prefixstable";
           });
       })
 

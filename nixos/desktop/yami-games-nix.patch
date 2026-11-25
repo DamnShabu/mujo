@@ -1,0 +1,86 @@
+diff -ru a/shell/src/gameboost.rs b/shell/src/gameboost.rs
+--- a/shell/src/gameboost.rs
++++ b/shell/src/gameboost.rs
+@@ -67,6 +67,58 @@
+     send(ops);
+ }
+ 
++/// nixconf: the process to register for a focused game. X11 windows (every Proton game) come
++/// through xwayland-satellite, and niri reports its pid for all of them: registered as-is,
++/// GameMode reniced the satellite and never the game. For steam_app_N the game is the biggest
++/// (resident) descendant of Steam's reaper, whose command line carries AppId=N.
++/// ponytail: biggest-RSS heuristic, rescanned only when the cached pid is gone.
++pub fn game_pid(app_id: &str, pid: Option<u32>) -> Option<u32> {
++    let p = pid?;
++    let comm = std::fs::read_to_string(format!("/proc/{p}/comm")).unwrap_or_default();
++    if !comm.contains("xwayland-sat") {
++        return Some(p);
++    }
++    let id = app_id.strip_prefix("steam_app_")?;
++    static CACHE: std::sync::Mutex<Option<(String, u32)>> = std::sync::Mutex::new(None);
++    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
++    if let Some((a, g)) = c.as_ref() {
++        if a == id && Path::new(&format!("/proc/{g}")).exists() {
++            return Some(*g);
++        }
++    }
++    // (pid, ppid, rss pages, cmdline); only this user's: another user's process
++    // with AppId=N in its command line must not be the one GameMode boosts.
++    use std::os::unix::fs::MetadataExt;
++    let me = std::fs::metadata("/proc/self").ok()?.uid();
++    let procs: Vec<(u32, u32, u64, String)> = std::fs::read_dir("/proc")
++        .ok()?
++        .filter_map(|e| {
++            let n: u32 = e.ok()?.file_name().to_str()?.parse().ok()?;
++            if std::fs::metadata(format!("/proc/{n}")).ok()?.uid() != me {
++                return None;
++            }
++            let stat = std::fs::read_to_string(format!("/proc/{n}/stat")).ok()?;
++            let ppid = stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()?;
++            let rss = std::fs::read_to_string(format!("/proc/{n}/statm")).ok()?.split_whitespace().nth(1)?.parse().ok()?;
++            let cmd = std::fs::read_to_string(format!("/proc/{n}/cmdline")).unwrap_or_default();
++            Some((n, ppid, rss, cmd))
++        })
++        .collect();
++    let tag = format!("AppId={id}");
++    let root = procs.iter().find(|x| x.3.split('\0').any(|a| a == tag))?.0;
++    let mut tree = vec![root];
++    loop {
++        let more: Vec<u32> = procs.iter().filter(|x| tree.contains(&x.1) && !tree.contains(&x.0)).map(|x| x.0).collect();
++        if more.is_empty() {
++            break;
++        }
++        tree.extend(more);
++    }
++    let g = procs.iter().filter(|x| x.0 != root && tree.contains(&x.0)).max_by_key(|x| x.2)?.0;
++    *c = Some((id.to_string(), g));
++    Some(g)
++}
++
+ /// очередь вызовов GameMode и флаг «нить работает»: одна нить на очередь, в порядке смены фокуса
+ /// (две нити могли бы снять игру раньше, чем зарегистрировать, и она осталась бы в GameMode)
+ static QUEUE: std::sync::Mutex<(std::collections::VecDeque<(&'static str, u32)>, bool)> = std::sync::Mutex::new((std::collections::VecDeque::new(), false));
+diff -ru a/shell/src/games.rs b/shell/src/games.rs
+--- a/shell/src/games.rs
++++ b/shell/src/games.rs
+@@ -111,7 +111,7 @@
+                 let (ow, oh) = self.output_size(&out);
+                 let full = w.layout.size.0 >= ow as f64 && w.layout.size.1 >= oh as f64;
+                 let game = is_game(&self.st.set, &w.app_id);
+-                (game, full, if game { w.pid } else { None })
++                (game, full, if game { crate::gameboost::game_pid(&w.app_id, w.pid) } else { None })
+             }
+             None => (false, false, None),
+         };
+diff -ru a/shell/src/niri.rs b/shell/src/niri.rs
+--- a/shell/src/niri.rs
++++ b/shell/src/niri.rs
+@@ -115,6 +115,8 @@
+ /// следующий вход — тоже yami-niri: `yami-niri.sh on` ставит ссылку niri в ~/.local/bin на сборку
+ fn next_login_fork() -> bool {
+     std::fs::read_link(crate::config::home().join(".local/bin/niri")).map(|t| t.to_string_lossy().contains("/yami-niri/")).unwrap_or(false)
++        // nixconf: the fork installed by Nix is the niri on PATH, with no ~/.local/bin link
++        || std::process::Command::new("niri").arg("--version").output().map(|o| String::from_utf8_lossy(&o.stdout).contains("yami")).unwrap_or(false)
+ }
+ 
+ fn socket() -> Option<String> {

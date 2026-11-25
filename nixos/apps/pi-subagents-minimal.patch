@@ -1,0 +1,120 @@
+--- a/pi-extension/subagents/index.ts
++++ b/pi-extension/subagents/index.ts
+@@ -663,16 +663,24 @@
+ const ACCENT = "\x1b[38;2;77;163;255m";
+ const RST = "\x1b[0m";
+ 
++/** Minimal message block: content behind a thin colored bar, no background. */
++function gutterBlock(theme: any, color: string, contentLines: string[], width: number): string[] {
++  const prefix = ` ${theme.fg(color, "│")} `;
++  const text = new Text(contentLines.join("\n"), 0, 0);
++  return [...text.render(Math.max(1, width - 3)).map((line: string) => prefix + line)];
++}
++
+ /**
+  * Build a bordered content line: │left          right│
+  * Left content is truncated if needed, right is preserved, padded to fill width.
+  */
+ function borderLine(left: string, right: string, width: number): string {
+   if (width <= 0) return "";
+-  if (width === 1) return `${ACCENT}│${RST}`;
++  right = `\x1b[2m${right}${RST}`;
++  if (width === 1) return "";
+ 
+-  // width = total visible chars for the whole line including │ and │
+-  const contentWidth = Math.max(0, width - 2); // space inside the two │ chars
++  // Borderless row: left-aligned name, dim status on the right.
++  const contentWidth = Math.max(0, width - 1);
+   const rightVis = visibleWidth(right);
+ 
+   // If the status chunk alone is too wide, prefer preserving it in compact form
+@@ -680,14 +688,14 @@
+   if (rightVis >= contentWidth) {
+     const truncRight = truncateToWidth(right, contentWidth);
+     const rightPad = Math.max(0, contentWidth - visibleWidth(truncRight));
+-    return `${ACCENT}│${RST}${truncRight}${" ".repeat(rightPad)}${ACCENT}│${RST}`;
++    return `${truncRight}${" ".repeat(rightPad)}`;
+   }
+ 
+   const maxLeft = Math.max(0, contentWidth - rightVis);
+   const truncLeft = truncateToWidth(left, maxLeft);
+   const leftVis = visibleWidth(truncLeft);
+   const pad = Math.max(0, contentWidth - leftVis - rightVis);
+-  return `${ACCENT}│${RST}${truncLeft}${" ".repeat(pad)}${right}${ACCENT}│${RST}`;
++  return `${truncLeft}${" ".repeat(pad)}${right}`;
+ }
+ 
+ /**
+@@ -696,17 +704,8 @@
+  */
+ function borderTop(title: string, info: string, width: number): string {
+   if (width <= 0) return "";
+-  if (width === 1) return `${ACCENT}╭${RST}`;
+-
+-  // ╭─ Title ───...─── info ─╮
+-  // overhead: ╭─ (2) + space around title (2) + space around info (2) + ─╮ (2) = but we simplify
+-  const inner = Math.max(0, width - 2); // inside ╭ and ╮
+-  const titlePart = `─ ${title} `;
+-  const infoPart = ` ${info} ─`;
+-  const fillLen = Math.max(0, inner - titlePart.length - infoPart.length);
+-  const fill = "─".repeat(fillLen);
+-  const content = `${titlePart}${fill}${infoPart}`.slice(0, inner).padEnd(inner, "─");
+-  return `${ACCENT}╭${content}╮${RST}`;
++  // Borderless header: " subagents · 2 running" in dim.
++  return truncateToWidth(`\x1b[2m ${title.toLowerCase()} · ${info}${RST}`, width);
+ }
+ 
+ /**
+@@ -742,7 +741,6 @@
+     lines.push(borderLine(left, right, width));
+   }
+ 
+-  lines.push(borderBottom(width));
+   return lines;
+ }
+ 
+@@ -2452,10 +2450,7 @@
+           contentLines.push(theme.fg("muted", keyHint("app.tools.expand", "to expand")));
+         }
+ 
+-        // Render via Box for background + padding, with blank line above for separation
+-        const box = new Box(1, 1, bgFn);
+-        box.addChild(new Text(contentLines.join("\n"), 0, 0));
+-        return ["", ...box.render(width)];
++        return gutterBlock(theme, failed ? "error" : "borderMuted", contentLines, width);
+       },
+     };
+   });
+@@ -2482,9 +2477,7 @@
+           contentLines.push(theme.fg("muted", keyHint("app.tools.expand", "to expand")));
+         }
+ 
+-        const box = new Box(1, 1, (text: string) => theme.bg("customMessageBg", text));
+-        box.addChild(new Text(contentLines.join("\n"), 0, 0));
+-        return ["", ...box.render(width)];
++        return gutterBlock(theme, "borderMuted", contentLines, width);
+       },
+     };
+   });
+@@ -2518,9 +2511,7 @@
+           contentLines.push(theme.fg("muted", keyHint("app.tools.expand", "to expand")));
+         }
+ 
+-        const box = new Box(1, 1, bgFn);
+-        box.addChild(new Text(contentLines.join("\n"), 0, 0));
+-        return ["", ...box.render(width)];
++        return gutterBlock(theme, "accent", contentLines, width);
+       },
+     };
+   });
+--- a/pi-extension/subagents/subagent-done.ts
++++ b/pi-extension/subagents/subagent-done.ts
+@@ -129,7 +129,7 @@
+     ctx.ui.setWidget(
+       "subagent-tools",
+       (_tui: any, theme: any) => {
+-        const box = new Box(1, 0, (text: string) => theme.bg("toolSuccessBg", text));
++        const box = new Box(1, 0);
+ 
+         const label = subagentAgent || subagentName;
+         const agentTag = label ? theme.bold(theme.fg("accent", `[${label}]`)) : "";

@@ -83,9 +83,21 @@
     # and runs as root here. Between 70-uaccess and 73-seat-late, where the
     # ACLs are applied (extraRules is 99, too late): back to systemd's
     # default, joysticks and Steam Input (Valve) only.
+    # The same rules tag the keyboards' hidraw nodes (raw reports: the
+    # keystrokes again), every i2c bus (SMBus writes to RAM/board
+    # controllers) and /dev/port. The daemon is root and needs none of these
+    # ACLs. hidraw keeps uaccess only for the Aura controller (0b05) and the
+    # game controllers Steam's rules grant it for (vendors read from them).
     services.udev.packages = [
-      (pkgs.writeTextDir "lib/udev/rules.d/72-mujo-no-input-uaccess.rules" ''
+      (pkgs.runCommand "mujo-no-input-uaccess" {} ''
+        pads=$(grep -h hidraw ${pkgs.steam-devices-udev-rules}/lib/udev/rules.d/*.rules |
+          grep -oE 'idVendor}=="[0-9a-f]{4}' | cut -d'"' -f2 | sort -u | paste -sd'|')
+        mkdir -p $out/lib/udev/rules.d
+        cat > $out/lib/udev/rules.d/72-mujo-no-input-uaccess.rules <<EOF
         SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}!="?*", ENV{ID_VENDOR_ID}!="28de", TAG-="uaccess"
+        SUBSYSTEM=="hidraw", SUBSYSTEMS=="usb", ATTRS{idVendor}!="0b05|$pads", TAG-="uaccess"
+        KERNEL=="i2c-[0-9]*|port", TAG-="uaccess"
+        EOF
       '')
     ];
 

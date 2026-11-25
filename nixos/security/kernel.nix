@@ -107,6 +107,12 @@
           # native code in kernel memory. Unprivileged BPF is off anyway, so
           # this only slows systemd's cgroup filters, which are tiny.
           "net.core.bpf_jit_enable" = 0;
+
+          # Panic after 100 oopses, not 10000 (nix-mineral's compatibility
+          # preset): repeated oopses are how a kernel exploit retries a
+          # race. warn_limit stays 0 until amdgpu's WARN rate is known:
+          # with panic=-1 the limit reboots the machine.
+          "kernel.oops_limit" = 100;
         };
       };
     };

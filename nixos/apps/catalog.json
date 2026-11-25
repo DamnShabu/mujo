@@ -20,6 +20,5 @@
   "telegram": {"name": "Telegram", "icon": "org.telegram.desktop", "category": "Chat & media", "nix": "telegram-desktop", "persist": [".local/share/TelegramDesktop"]},
   "signal": {"name": "Signal", "icon": "signal-desktop", "category": "Chat & media", "nix": "signal-desktop", "persist": [".config/Signal"]},
   "spotify": {"name": "Spotify", "icon": "spotify", "category": "Chat & media", "flatpak": "com.spotify.Client"},
-  "vlc": {"name": "VLC", "icon": "vlc", "category": "Chat & media", "included": true},
   "mpv": {"name": "mpv", "icon": "mpv", "category": "Chat & media", "included": true}
 }

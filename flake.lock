@@ -208,6 +208,7 @@
       "original": {
         "owner": "cynicsketch",
         "repo": "nix-mineral",
+        "rev": "f51b73450de0ee5367e4a38d8ae96bc1c17c347f",
         "type": "github"
       }
     },
@@ -242,6 +243,70 @@
         "type": "github"
       }
     },
+    "pi-config": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1787610192,
+        "narHash": "sha256-G3q+6YO3CvwkpUwx+qYitrWJB8HSUF6WJ66LRjujmVY=",
+        "owner": "amosblomqvist",
+        "repo": "pi-config",
+        "rev": "f82da563ab05d66729492d64c7ed4e96db3663f3",
+        "type": "github"
+      },
+      "original": {
+        "owner": "amosblomqvist",
+        "repo": "pi-config",
+        "type": "github"
+      }
+    },
+    "pi-interactive-subagents": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1787613680,
+        "narHash": "sha256-CuHDL6JV1VZoYIe+P/hk9qGMK71GGF7QRHEohsPKA2s=",
+        "owner": "amosblomqvist",
+        "repo": "pi-interactive-subagents",
+        "rev": "c3e8b53c0754ae5ccc19fdab5a7481ec039bc2f7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "amosblomqvist",
+        "repo": "pi-interactive-subagents",
+        "type": "github"
+      }
+    },
+    "pi-learn": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1787694592,
+        "narHash": "sha256-3heExOwOAWhHUZ68klai85uPICv7/iI6BoK8QaCmBmU=",
+        "owner": "amosblomqvist",
+        "repo": "learn",
+        "rev": "7cfd8942f82ab9476e63572387e1fe9bcea5082c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "amosblomqvist",
+        "repo": "learn",
+        "type": "github"
+      }
+    },
+    "ponytail": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795314718,
+        "narHash": "sha256-5m6JW3U6EMYUg4YVLh7nRRTWGY3shrFQ0wK0bediVFc=",
+        "owner": "DietrichGebert",
+        "repo": "ponytail",
+        "rev": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10",
+        "type": "github"
+      },
+      "original": {
+        "owner": "DietrichGebert",
+        "repo": "ponytail",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "disko": "disko",
@@ -253,10 +318,15 @@
         "nix-flatpak": "nix-flatpak",
         "nix-mineral": "nix-mineral",
         "nixpkgs": "nixpkgs",
+        "pi-config": "pi-config",
+        "pi-interactive-subagents": "pi-interactive-subagents",
+        "pi-learn": "pi-learn",
+        "ponytail": "ponytail",
         "treefmt-nix": "treefmt-nix",
         "unstable": "unstable",
         "wrapper-modules": "wrapper-modules",
-        "yami": "yami"
+        "yami": "yami",
+        "yami-niri": "yami-niri"
       }
     },
     "rust-overlay": {
@@ -393,6 +463,23 @@
         "owner": "Trendorin",
         "ref": "v3.0.0",
         "repo": "yami-greet",
+        "type": "github"
+      }
+    },
+    "yami-niri": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794494273,
+        "narHash": "sha256-a5lMuetZuC06Os+qdY8XkQPa9/hsmqAHKVH8WyKh4jY=",
+        "owner": "Trendorin",
+        "repo": "yami-niri",
+        "rev": "b2fd6f6df7b088c74bdf357ad9d679aef78ec527",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Trendorin",
+        "repo": "yami-niri",
+        "rev": "b2fd6f6df7b088c74bdf357ad9d679aef78ec527",
         "type": "github"
       }
     },

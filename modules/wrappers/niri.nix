@@ -1,4 +1,8 @@
-{lib, ...}: {
+{
+  lib,
+  inputs,
+  ...
+}: {
   flake.wrappers.niri = {
     wlib,
     pkgs,
@@ -9,7 +13,7 @@
 
     options.terminal = lib.mkOption {
       type = lib.types.str;
-      default = "kitty";
+      default = "foot";
     };
 
     config = let
@@ -25,20 +29,40 @@
         };
       nin = ns.input or {};
     in {
-      package = pkgs.niri.overrideAttrs (old: {
-        patches =
-          (old.patches or [])
-          ++ [
-            # ./niri-fullscreen-capture-cursor.patch
-            # A second seat, `agent`, for Marea's hands: her own pointer (a
-            # mint cursor) and keyboard, driven only by virtual devices made
-            # for it, so yours stay yours. `niri msg agent-seat` tells which
-            # windows hear it, and tiled windows now report where they are on
-            # screen. NIRI_AGENT_SEAT=0 leaves it out. See src/agent_seat.rs
-            # in the patch for what it does and does not do.
-            ./niri-agent-seat.patch
-          ];
-      });
+      # yami-niri (github:Trendorin/yami-niri): niri v26.04 plus yami's
+      # series (tearing for games, realtime main thread, show-only-in /
+      # hide-from layer rules) and two smithay patches (async flips, binds
+      # in non-Latin layouts), applied to the vendored smithay. Their 0001
+      # is left out: it only adds a target-cpu=native LTO profile and points
+      # smithay at a local checkout, which the vendored patching replaces.
+      # The version string says "yami": the shell detects the fork by it.
+      package = let
+        yn = inputs.yami-niri;
+        series = dir: map (f: "${yn}/patches/${dir}/${f}") (lib.attrNames (builtins.readDir "${yn}/patches/${dir}"));
+        version = lib.head (builtins.match ''.*VERSION="([^"]+)".*'' (builtins.readFile "${yn}/yami-niri.sh"));
+      in
+        pkgs.niri.overrideAttrs (old: {
+          cargoDeps = pkgs.runCommand "${old.cargoDeps.name}-yami" {nativeBuildInputs = [pkgs.patch];} ''
+            cp -r --no-preserve=mode ${old.cargoDeps} $out
+            for p in ${lib.concatStringsSep " " (series "smithay")}; do
+              patch -p1 -d $out/source-git-0/smithay-0.7.0 < $p
+            done
+          '';
+          env = (old.env or {}) // {NIRI_BUILD_VERSION_STRING = "${version} (yami-niri)";};
+          patches =
+            (old.patches or [])
+            ++ lib.drop 1 (series "niri")
+            ++ [
+              # ./niri-fullscreen-capture-cursor.patch
+              # A second seat, `agent`, for Marea's hands: her own pointer (a
+              # mint cursor) and keyboard, driven only by virtual devices made
+              # for it, so yours stay yours. `niri msg agent-seat` tells which
+              # windows hear it, and tiled windows now report where they are on
+              # screen. NIRI_AGENT_SEAT=0 leaves it out. See src/agent_seat.rs
+              # in the patch for what it does and does not do.
+              ./niri-agent-seat.patch
+            ];
+        });
 
       settings = {
         prefer-no-csd = _: {};
@@ -103,11 +127,13 @@
           "Mod+C".center-column = _: {};
           "Mod+W".toggle-column-tabbed-display = _: {};
           "Mod+Shift+W".spawn = ["yami-shell" "msg" "walls"];
-          "Mod+E".spawn = "nautilus";
+          "Mod+E".spawn = "yami-files";
           # Flatpak exports binaries under the full app ID, not a short name
           # (e.g. /var/lib/flatpak/exports/bin/dev.zed.Zed), so these
           # go through `flatpak run` rather than a bare spawn.
-          "Mod+A".spawn = ["kitty" "-e" "claude"];
+          "Mod+A".spawn = ["foot" "claude"];
+          # new herdr workspace in ~ (nixos/apps/herdr.nix)
+          "Mod+Shift+A".spawn = "herdr-new";
           "Mod+B".spawn = "brave-origin";
           "Mod+T".spawn = ["flatpak" "run" "dev.zed.Zed"];
 
@@ -255,7 +281,7 @@
             variable-refresh-rate = true;
           }
           {
-            matches = [{app-id = "^kitty$";}];
+            matches = [{app-id = "^foot$";}];
             open-maximized = true;
           }
           {
@@ -263,7 +289,7 @@
             open-maximized = true;
           }
           {
-            matches = [{app-id = "(?i)nautilus";}];
+            matches = [{app-id = "^yami-files$";}];
             open-maximized = true;
           }
           {
@@ -273,6 +299,25 @@
           {
             matches = [{app-id = "(?i)vesktop";}];
             open-maximized = true;
+          }
+          {
+            # The Mullvad app (from its tray icon or the yami widget) drops
+            # down under the bar's right side, where the tray is, like the
+            # app's tray popup on other systems.
+            # ponytail: fixed offset from yami's bar (top, floating, 95 %
+            # wide, tray leftmost on the right); retune x/y if the bar moves.
+            # Its app-id is mullvad-vpn, not the desktop file's StartupWMClass.
+            matches = [{app-id = "^mullvad-vpn$";}];
+            open-floating = true;
+            default-floating-position = _: {
+              props = {
+                # y counts from below the bar (its exclusive zone), x from
+                # the screen's right edge.
+                x = 90;
+                y = 6;
+                relative-to = "top-right";
+              };
+            };
           }
           {
             matches = [
@@ -351,7 +396,7 @@
         }));
 
         spawn-sh-at-startup = [
-          "sleep 1 && ${pkgs.mpv}/bin/mpv --no-video --no-terminal --volume=50 --ao=pipewire ${../../sounds/startup-sound1.mp3}"
+          "sleep 1 && ${pkgs.mpv}/bin/mpv --no-video --no-terminal --volume=50 --ao=pipewire ${../../sounds/startup.mp3}"
         ];
       };
 

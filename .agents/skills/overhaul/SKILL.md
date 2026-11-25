@@ -82,8 +82,7 @@ one-line note, phase. It is the completion criterion; the pass is done when
 every tracked file has a row and no row is blank.
 
 Group-row exceptions (one row for the set, not per file):
-`nixos/desktop/plymouth/images/*` (138 PNGs), `**/package-lock.json`,
-`.agents/skills/graphify/references/*`.
+`nixos/desktop/plymouth/images/*` (138 PNGs), `**/package-lock.json`.
 
 Run `git ls-files | wc -l` at the start and put the number at the top of the
 ledger.
@@ -124,7 +123,7 @@ property the code does not enforce, one of the two is wrong; fix the code and
 say so, or correct the doc and say so.
 
 Gate: `nix flake check` green, `bash tests/vm/run.sh` passes,
-`python3 nixos/apps/test-tray-relay.py` passes.
+`python3 nixos/apps/tryx/check.py` and `python3 nixos/desktop/welcome/check.py` pass.
 
 **Phase 3 — Structure.** Split what is too large to hold in one head, along
 responsibility seams, not line counts — a 900-line file with one job stays.
@@ -134,7 +133,7 @@ Every new Nix module defines `flake.nixosModules.<name>` **and** is listed in
 Gate: `nix flake check` green.
 
 **Phase 4 — Performance.** Measure, change, measure. Closure size, evaluation
-time (`nix flake check` wall clock), `tests/performance`. Target the known
+time (`nix flake check` wall clock), the `docs/performance-budget.md` benchmarks. Target the known
 shapes: subprocess calls in a loop where one call would do, timers that poll
 where a watcher exists, Nix `import`s inside `mkIf` branches.
 
@@ -147,7 +146,7 @@ Gate: every phase-0 metric equal or better, with the numbers in the report.
 ships features that are wired but inert, and that gap is the biggest thing
 between it and "production".
 
-- The `nixos/security/` tree is staged but unlanded. Land it, or delete it.
+- Any `security.mujo.*` option that is declared but never switched on: land it, or delete it.
 - Anything `docs/*.md` promises that the code does not do: build it, or cut the
   promise.
 
@@ -179,7 +178,7 @@ with single responsibilities.
 
 **Python.** Type hints on public functions, `subprocess` always with a timeout,
 `pathlib` over string paths, explicit exception types. The existing self-check
-script (`test-tray-relay.py`) is the pattern — non-trivial
+scripts (`nixos/apps/tryx/check.py`, `nixos/desktop/welcome/check.py`) are the pattern — non-trivial
 new logic leaves one runnable check behind, no framework.
 
 **Tests.** `tests/lib.sh` holds the shared assertions; use them. Tests probe the
@@ -194,7 +193,8 @@ nix flake check                                  # evaluates, incl. checks.hostM
 nix flake show
 bash tests/vm/run.sh                             # host config in a throwaway VM
 bash tests/run-all-tests.sh                      # probes the RUNNING system
-python3 nixos/apps/test-tray-relay.py
+python3 nixos/apps/tryx/check.py
+python3 nixos/desktop/welcome/check.py
 nix path-info -Sh .#nixosConfigurations.main.config.system.build.toplevel
 ```
 

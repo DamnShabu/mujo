@@ -151,16 +151,11 @@
       # emergency console already demands the root password.
       systemd.enableEmergencyMode = lib.mkDefault true;
 
-      # sbctl's PKI bundle holds the Secure Boot signing keys. lanzaboote reads it
-      # at activation time to sign every generation, so it has to survive the
-      # impermanence root wipe -- otherwise each rebuild would need fresh keys
-      # enrolled in firmware.
-      persistence.directories = [
-        {
-          directory = "/var/lib/sbctl";
-          mode = "0700";
-        }
-      ];
+      # sbctl's PKI bundle holds the Secure Boot signing keys. It lives on the
+      # encrypted data volume (security/data-lock.nix binds it to
+      # /var/lib/sbctl once the volume is open), not the plain disk: whoever
+      # copies the keys off the SSD signs their own kernel, and Secure Boot
+      # passes it. Rebuilds happen with the data open, so signing still works.
     };
   };
 }

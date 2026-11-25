@@ -22,6 +22,7 @@
       # `formatter` (`nix fmt`) is treefmt, from modules/flake/dev.nix.
 
       packages.claude-code = unstable.claude-code;
+      packages.pi-coding-agent = unstable.pi-coding-agent;
 
       # Cubi (CalaKuad1/Minecraft-Local-Server-GUI): desktop GUI that installs
       # and runs local Java servers (vanilla, Paper, Fabric, Forge, NeoForge).
@@ -42,6 +43,24 @@
             install -Dm444 ${contents}/minecraft-server-gui.png -t $out/share/icons/hicolor/512x512/apps
           '';
         };
+
+      # git 2.56.0 runs code from a hostile repo cloned with
+      # --recurse-submodules (CVE-2026-111760) and overflows in merge
+      # (CVE-2026-105437). Only the git on PATH: an overlay would rebuild
+      # everything that builds with git.
+      # ponytail: drop once nixpkgs' git is >= 2.56.1 (nixpkgs PR 586339).
+      packages.git =
+        if pkgs.lib.versionAtLeast pkgs.git.version "2.56.1"
+        then pkgs.git
+        else
+          pkgs.git.overrideAttrs (_: rec {
+            version = "2.56.1";
+            src = pkgs.fetchurl {
+              url = "https://www.kernel.org/pub/software/scm/git/git-${version}.tar.xz";
+              sha256 = "0zv09b9mqx2h7i3h05i8fvd8jfb455skwdj0qvhx56sb4s4vzc7h";
+            };
+          });
+
       # monocraft ships plain, no-ligature and nerd-patched .ttc files that all
       # claim the family "Monocraft"; keep only the nerd one so the family
       # always resolves to the variant with icon glyphs.

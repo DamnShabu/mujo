@@ -49,7 +49,8 @@ fi
 
 # Emergency/rescue must not hand out a root shell without the root password.
 # SYSTEMD_SULOGIN_FORCE=1 is exactly the bypass, so its presence is a failure.
-if grep -qs SYSTEMD_SULOGIN_FORCE /proc/cmdline /etc/systemd/system.conf; then
+if grep -qs SYSTEMD_SULOGIN_FORCE /proc/cmdline /etc/systemd/system.conf ||
+   systemctl show -p Environment emergency.service rescue.service 2>/dev/null | grep -q SYSTEMD_SULOGIN_FORCE; then
   fail "SYSTEMD_SULOGIN_FORCE is set — recovery mode bypasses root authentication"
 else
   pass "Recovery mode requires root authentication (no SYSTEMD_SULOGIN_FORCE)"

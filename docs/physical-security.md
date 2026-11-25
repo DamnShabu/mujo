@@ -25,7 +25,7 @@ This document establishes the physical attack protections, UEFI Secure Boot, TPM
                                │
                ┌───────────────▼───────────────┐
                │    SIGNED KERNEL + INITRD     │
-               │   Kernel Lockdown: Integrity  │
+               │   Kernel Lockdown: none (*)   │
                │   SMEP / SMAP / KASLR Active  │
                └───────────────┬───────────────┘
                                │
@@ -34,6 +34,15 @@ This document establishes the physical attack protections, UEFI Secure Boot, TPM
                │   Persistent Mounts (/persist)│
                └───────────────────────────────┘
 ```
+
+(*) Lockdown is off. Every module fails signature verification (the kernel
+is tainted `E`): nixpkgs signs modules but leaves their certificates out of
+the kernel unless `rebuildImage` is opted into, and lanzaboote builds its
+image from bootspec's original kernel. `lockdown=integrity` or
+`module.sig_enforce=1` would refuse nvme, dm_crypt and btrfs in the initrd:
+no boot. The path: certificates into lanzaboote's image, proven in
+`tests/vm/` with `/proc/sys/kernel/tainted` = 0; then `module.sig_enforce=1`;
+then `lockdown=integrity`, each in its own generation.
 
 ---
 
@@ -116,7 +125,7 @@ false` and rebuild from a working generation or a NixOS installer chroot.
 Secure Boot checks only the stub, kernel and initrd. Everything after that comes from
 `btrfs_vg/root`, which is unencrypted: `/nix/store` (the lock screen, the unlock script,
 `pam_unix`), `/var/lib/sbctl` (the Secure Boot signing keys), `/persist/passwd` (a hash of
-the data volume's password) and `persistence.plain` (niri and kitty config that runs at
+the data volume's password) and `persistence.plain` (niri and foot config that runs at
 login). Anyone with the SSD for a few minutes can read the signing keys, or patch the store
 to capture the password at the next unlock. Encrypting the root closes all of that.
 

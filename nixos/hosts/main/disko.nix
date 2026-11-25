@@ -20,6 +20,9 @@
                 type = "filesystem";
                 format = "vfat";
                 mountpoint = "/boot";
+                # Root only: the random seed, the Secure Boot .auth files and
+                # the kernels' command lines were readable by any user.
+                mountOptions = ["umask=0077"];
               };
             };
             swap = {

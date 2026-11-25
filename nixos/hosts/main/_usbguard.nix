@@ -5,27 +5,36 @@
   ...
 }: {
   # USB: what is plugged in at boot works as before (presentDevicePolicy);
-  # a device plugged in later must be one of these, or a plain USB stick.
-  # Anything else (a keystroke injector at the lock screen, a USB network
-  # adapter) stays blocked, and a notification offers "Allow" (until it is
-  # unplugged; usbguard-notify below). To add one for good, copy its
-  # `usbguard list-devices` line here as an allow rule.
-  # ponytail: vendor:product ids, which a malicious device can copy; add
-  # `hash "..."` from `usbguard generate-policy` if that matters.
+  # a device plugged in later must be one of these, a plain USB stick or a
+  # plain keyboard/mouse (HID only: always works, the lock screen included,
+  # where no "Allow" can be clicked). Anything else (a USB network adapter,
+  # a keyboard that is also something else) stays blocked, and a
+  # notification offers "Allow" (until it is unplugged; usbguard-notify
+  # below). To add one for good, copy its `usbguard list-devices` line here
+  # as an allow rule.
+  # ponytail: a keystroke injector is a plain keyboard and gets in too;
+  # drop the 03 rule and allow your keyboards by id if that matters.
+  # The rest by id, descriptor hash and interfaces (`usbguard generate-policy`,
+  # 2026-11-23): a device copying an id still needs the same descriptors.
+  # A firmware update changes a hash: the device is then blocked and
+  # "Allow" offered; copy its new line from `usbguard list-devices`.
+  # At boot too (apply-policy): "allow" there admitted anything plugged in
+  # before power-on. Hubs, plain keyboards/mice and sticks match the class
+  # rules, so the lock screen's keyboard never depends on a hash.
   services.usbguard = {
     enable = true;
-    presentDevicePolicy = "allow";
+    presentDevicePolicy = "apply-policy";
     insertedDevicePolicy = "apply-policy";
     implicitPolicyTarget = "block";
     rules = ''
-      allow with-interface equals { 09:*:* }
-      allow with-interface equals { 08:*:* }
-      allow id 258a:010c
-      allow id 046d:c54d
-      allow id 3554:fa09
-      allow id 352f:0008
-      allow id 0b05:19af
-      allow id 18d1:2d04
+      allow with-interface match-all { 09:*:* }
+      allow with-interface match-all { 08:*:* }
+      allow with-interface match-all { 03:*:* }
+      allow id 0b05:19af hash "ivD4BdPa74ISz19OCKpiZy4RrkpyARqnN3oBXm49dnA=" with-interface equals { ff:ff:ff 03:00:00 }
+      allow id 18d1:2d04 hash "k/0bjVNEqhJWz3M6XtKX+ORxzyxQVLxA//B178bp5IU=" with-interface equals { 02:02:01 0a:00:00 ff:42:01 }
+      allow id 258a:010c hash "yIvq5btwk5v+JnBoa7s461MLETTMj0XpswdBh2bTTvY=" with-interface equals { 03:01:01 03:00:00 }
+      allow id 046d:c54d hash "vop2YIu+6y+hSMF9Rin7dwrDDf5Png+KexFe0m4s7Y0=" with-interface equals { 03:01:02 03:01:01 03:00:00 }
+      allow id 3554:fa09 hash "qrdhK54TwFaT/u6ozq2EsmXzLxu3sWNfFWtzuUdswpY=" with-interface equals { 03:01:01 03:01:02 }
     '';
   };
 
@@ -46,18 +55,12 @@
       name = "usbguard-ask";
       runtimeInputs = [usbguard pkgs.libnotify pkgs.gnugrep pkgs.gnused pkgs.coreutils];
       text = ''
-        case "''${USBGUARD_IPC_SIGNAL:-}" in
-          Device.PresenceChanged)
-            [ "$USBGUARD_DEVICE_EVENT" = Insert ] && [ "$USBGUARD_DEVICE_TARGET" = block ] || exit 0 ;;
-          Device.PolicyApplied)
-            [ "$USBGUARD_DEVICE_TARGET_NEW" = block ] || exit 0 ;;
-          *) exit 0 ;;
-        esac
+        # Only the policy's verdict: an Insert always says "block" (the
+        # state before the rules run), allowed sticks included.
+        [ "''${USBGUARD_IPC_SIGNAL:-}" = Device.PolicyApplied ] &&
+          [ "''${USBGUARD_DEVICE_TARGET_NEW:-}" = block ] || exit 0
         id=$USBGUARD_DEVICE_ID
         rule=$USBGUARD_DEVICE_RULE
-        # both signals can come for one insert: ask once
-        mkdir -p "$XDG_RUNTIME_DIR/usbguard-asked"
-        mkdir "$XDG_RUNTIME_DIR/usbguard-asked/$id" 2>/dev/null || exit 0
 
         esc() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
         vidpid=$(grep -o ' id [0-9a-f]\{4\}:[0-9a-f]\{4\}' <<<" $rule" | head -1 | cut -d' ' -f3)
@@ -101,8 +104,6 @@
     after = ["graphical-session.target"];
     unitConfig.ConditionUser = config.preferences.user.name;
     serviceConfig = {
-      # device ids restart from 1 with the daemon
-      ExecStartPre = "${pkgs.coreutils}/bin/rm -rf %t/usbguard-asked";
       ExecStart = "${usbguard}/bin/usbguard watch --exec ${lib.getExe ask}";
       Restart = "always";
       RestartSec = 5;

@@ -79,8 +79,10 @@ has no per-network stable MAC policy, so the wired NIC uses its factory address.
 - **Telemetry blocking (§1, §2.1).** Nothing in this repo sets an analytics
   opt-out, and there is no package-manager analytics to opt out of — Nix does
   not report usage. The claim is not merely unimplemented, it points the wrong
-  way: the agent CLI this configuration installs (`nixos/apps/claude-code.nix`)
-  reports usage to its vendor, and the repo does not suppress it. Treat agent use as attributable.
+  way: the coding agents this configuration installs (`nixos/apps/pi.nix`,
+  `nixos/apps/claude-code.nix`) send prompts and code to their model vendors,
+  Claude Code reports usage as well, and the repo suppresses neither. Treat agent
+  use as attributable.
 
 - **Browser privacy tiers (§2.2).** Brave Origin (`nixos/apps/brave-origin.nix`) is the only
   browser; it runs unsandboxed and its profile is not declaratively managed. The

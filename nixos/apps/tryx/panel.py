@@ -225,6 +225,14 @@ class Cooler:
         return self.send("waterBlockScreenId", cfg)
 
     def apply(self, st):
+        # Firmware (HomeUI.apk MsgReceiverManager/MainActivity): on a "power" event of
+        # suspend/shutdown, or on USB disconnect / 60 s without data, it plays its
+        # factory standby video at brightness 50 unless displayInSleep is false, in
+        # which case it goes to brightness 0. displayInSleep lives in RAM, default
+        # true, so send it every apply. "resume" re-arms the firmware's isScreenOn
+        # flag, without which the next suspend/shutdown is ignored.
+        self.send("displayInSleep", {"enable": False})
+        self.send("power", {"event": "resume"})
         self.send("waterBlockScreen", {"enable": st["screen"]})
         self.send("brightness", {"value": st["brightness"]})
         self.send("temperature", {"value": st["unit"]})
@@ -518,10 +526,13 @@ def main():
             if "fd" in lock:
                 os.close(lock.pop("fd"))
 
-        def on_signal(_conn, _sender, _path, _iface, _name, params):
+        def on_signal(_conn, _sender, _path, _iface, name, params):
             if params.unpack()[0]:
                 power["off"] = True
-                bg(lambda: cooler.send("brightness", {"value": 0}), release)
+                # What the vendor app sends: the firmware blanks the screen and
+                # stays blank through the USB disconnect that follows (see apply).
+                event = "suspend" if name == "PrepareForSleep" else "shutdown"
+                bg(lambda: cooler.send("power", {"event": event}), release)
             else:
                 power["off"] = False
                 if "fd" not in lock:

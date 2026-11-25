@@ -48,7 +48,6 @@
       alejandra
       mcp-nixos
       diffutils
-      git
 
       python3
     ];

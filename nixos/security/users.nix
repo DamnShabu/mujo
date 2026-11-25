@@ -24,6 +24,10 @@
         '';
       };
 
+      # setuid programs nothing here uses: newgrp/sg (no group passwords)
+      # and chsh (the shell is declared). Each is root code any user starts.
+      security.wrappers = lib.genAttrs ["newgrp" "sg" "chsh"] (_: {enable = lib.mkForce false;});
+
       # Set restrictive default umask for newly created user files
       environment.extraInit = ''
         umask 027
