@@ -5,9 +5,10 @@
 # installed disk, unlocks at yami's lock screen, and checks the system over
 # serial.
 #
-#   bash tests/vm/install.sh [DIR]
-set -uo pipefail
+#   BIOS=1 bash tests/vm/install.sh [DIR]
+set -euo pipefail
 
+bios="${BIOS:-0}"
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 here="$repo/tests/vm"
 if [ -n "${1:-}" ]; then
@@ -21,19 +22,36 @@ cleanup() {
   for p in "$qemu_pid" "$serve_pid" "$http_pid"; do
     [ -n "$p" ] && kill "$p" 2>/dev/null || true
   done
-  [ "$clean_dir" = 1 ] && rm -rf "$dir"
+  if [ "$clean_dir" = 1 ]; then rm -rf "$dir"; fi
 }
 trap cleanup EXIT
 
 nixpkgs=$(nix eval --impure --raw --expr "(builtins.getFlake \"$repo\").inputs.nixpkgs.outPath")
-nix build --no-link "$repo#nixosConfigurations.generic.config.system.build.toplevel" "$repo#install" >/dev/null
+if [ "$bios" = 1 ]; then
+  nix build --no-link "$repo#install" >/dev/null
+  nix build --no-link --impure --expr "
+    let f = builtins.getFlake \"$repo\";
+    in (f.nixosConfigurations.generic.extendModules {
+      modules = [({lib, ...}: {
+        security.mujo.boot.secureBoot = lib.mkForce false;
+        boot.loader.grub.devices = lib.mkForce [\"/dev/vda\"];
+        boot.loader.grub.efiSupport = lib.mkForce false;
+        boot.loader.grub.efiInstallAsRemovable = lib.mkForce false;
+      })];
+    }).config.system.build.toplevel
+  " >/dev/null
+else
+  nix build --no-link "$repo#nixosConfigurations.generic.config.system.build.toplevel" "$repo#install" >/dev/null
+  ovmf=$(nix eval --impure --raw --expr "(import \"$nixpkgs\" {}).OVMF.fd")
+fi
 iso_dir=$(nix build --no-link --print-out-paths --impure --expr \
   "(import \"$nixpkgs/nixos/lib/eval-config.nix\" { system = \"x86_64-linux\"; modules = [\"$nixpkgs/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix\"]; }).config.system.build.isoImage")
 iso=$(find "$iso_dir/iso" -maxdepth 1 -name '*.iso' | head -n1)
-ovmf=$(nix eval --impure --raw --expr "(import \"$nixpkgs\" {}).OVMF.fd")
 nix_serve=$(nix build --no-link --print-out-paths nixpkgs#nix-serve-ng)/bin/nix-serve
 py=$(nix build --no-link --print-out-paths --impure --expr \
   "with import \"$nixpkgs\" {}; python3.withPackages (p: [p.pexpect p.vncdotool])")/bin/python3
+vncdo="$(dirname "$py")/vncdo"
+socat=$(command -v socat || echo "$(nix build --no-link --print-out-paths nixpkgs#socat)/bin/socat")
 qemu=$(command -v qemu-system-x86_64 || echo "$(nix build --no-link --print-out-paths nixpkgs#qemu_kvm)/bin/qemu-system-x86_64")
 qemu_img=$(command -v qemu-img || echo "$(nix build --no-link --print-out-paths nixpkgs#qemu_kvm)/bin/qemu-img")
 
@@ -46,8 +64,10 @@ for x in s: x.close()
 ')
 
 "$qemu_img" create -f qcow2 "$dir/disk.qcow2" 120G >/dev/null
-cp "$ovmf/FV/OVMF_VARS.fd" "$dir/OVMF_VARS.fd"
-chmod u+w "$dir/OVMF_VARS.fd"
+if [ "$bios" = 0 ]; then
+  cp "$ovmf/FV/OVMF_VARS.fd" "$dir/OVMF_VARS.fd"
+  chmod u+w "$dir/OVMF_VARS.fd"
+fi
 comm -z -23 <(git -C "$repo" ls-files -z | sort -z) <(git -C "$repo" ls-files -z -d | sort -z) |
   tar -C "$repo" --null -T - -czf "$dir/repo.tar.gz"
 
@@ -58,15 +78,21 @@ http_pid=$!
 
 boot_vm() {
   local extra=("$@")
+  local pflash=()
+  if [ "$bios" = 0 ]; then
+    pflash=(
+      -drive "if=pflash,format=raw,readonly=on,file=$ovmf/FV/OVMF_CODE.fd"
+      -drive "if=pflash,format=raw,file=$dir/OVMF_VARS.fd"
+    )
+  fi
   rm -f "$dir/qmp" "$dir/serial" "$dir/vnc"
   "$qemu" -enable-kvm -cpu host -m 8G -smp 4 \
-    -drive "if=pflash,format=raw,readonly=on,file=$ovmf/FV/OVMF_CODE.fd" \
-    -drive "if=pflash,format=raw,file=$dir/OVMF_VARS.fd" \
+    "${pflash[@]}" \
     -drive "file=$dir/disk.qcow2,if=virtio,format=qcow2" \
     "${extra[@]}" \
     -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
     -vga none -device virtio-vga-gl -display egl-headless,gl=on \
-    -vnc "unix:$dir/vnc" -qmp "unix:$dir/qmp,server,nowait" \
+    -vnc "unix:$dir/vnc,share=force-shared,lock-key-sync=off" -qmp "unix:$dir/qmp,server,nowait" \
     -serial "unix:$dir/serial,server,nowait" -monitor none >"$dir/qemu.log" 2>&1 &
   qemu_pid=$!
   for _ in $(seq 1 30); do [ -S "$dir/vnc" ] && [ -S "$dir/serial" ] && return 0; sleep 1; done
@@ -74,45 +100,47 @@ boot_vm() {
 }
 
 vnc_cmd() {
-  "$py" - "$dir/vnc" "$@" <<'PY'
-import sys
-from vncdotool import api
-with api.connect(sys.argv[1], timeout=15) as c:
-    for op in sys.argv[2:]:
-        kind, _, arg = op.partition(":")
-        if kind == "type":
-            for ch in arg:
-                c.keyPress("enter" if ch == "\n" else "space" if ch == " " else "shift-2" if ch == "@" else ch)
-        elif kind == "key": c.keyPress(arg)
-        elif kind == "pause": c.pause(float(arg))
-        elif kind == "shot": c.captureScreen(arg)
-PY
+  local port=$((5950 + RANDOM % 40)) rc=0
+  "$socat" "TCP-LISTEN:$port,bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:$dir/vnc" &
+  local spid=$!
+  sleep 0.3
+  timeout 60 "$vncdo" --force-caps --delay 20 -s "127.0.0.1::$port" "$@" || rc=$?
+  kill "$spid" 2>/dev/null || true
+  wait "$spid" 2>/dev/null || true
+  return "$rc"
 }
 
 # 1. Boot live ISO, start serial-getty@ttyS0 on tty1, and drive mujo-install
 boot_vm -cdrom "$iso"
-"$py" - "$dir/serial" "$dir/vnc" "$dir/install.log" "$serve_port" "$http_port" <<'PY'
+sleep 20
+serial_ready=0
+for _ in $(seq 1 18); do
+  vnc_cmd type "sudo systemctl start serial-getty@ttyS0" key enter || true
+  sleep 3
+  if "$py" - "$dir/serial" <<'PY'
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(1.5)
+s.sendall(b"\n")
+buf = b""
+try:
+    while len(buf) < 4096: buf += s.recv(4096) or b""
+except Exception: pass
+s.close()
+sys.exit(0 if b"nixos@nixos" in buf else 1)
+PY
+  then
+    serial_ready=1
+    break
+  fi
+done
+[ "$serial_ready" = 1 ] || { echo "ISO serial console did not become ready" >&2; exit 1; }
+
+"$py" - "$dir/serial" "$dir/install.log" "$serve_port" "$http_port" "$bios" <<'PY'
 import socket, sys, time
 from pexpect import fdpexpect
-from vncdotool import api
 
-sock_p, vnc_p, log_p, sp, hp = sys.argv[1:]
-time.sleep(10)
-for _ in range(18):
-    with api.connect(vnc_p, timeout=10) as c:
-        for ch in "sudo systemctl start serial-getty@ttyS0\n":
-            c.keyPress("enter" if ch == "\n" else "space" if ch == " " else "shift-2" if ch == "@" else ch)
-    time.sleep(4)
-    s = socket.socket(socket.AF_UNIX); s.connect(sock_p); s.settimeout(1.5)
-    s.sendall(b"\n")
-    buf = b""
-    try:
-        while len(buf) < 4096: buf += s.recv(4096) or b""
-    except Exception: pass
-    if b"nixos@nixos" in buf: break
-    s.close()
-else:
-    raise SystemExit("ISO serial console did not become ready")
+sock_p, log_p, sp, hp, bios_mode = sys.argv[1:]
+s = socket.socket(socket.AF_UNIX); s.connect(sock_p)
 
 with open(log_p, "wb") as logf:
     c = fdpexpect.fdspawn(s.fileno(), timeout=120, logfile=logf)
@@ -127,6 +155,8 @@ with open(log_p, "wb") as logf:
     )
     c.expect(r"SETUP_DONE\r?\n", timeout=60); c.expect(PROMPT, timeout=30)
     c.sendline("sudo -E nix run /tmp/mujo#install; echo INSTALL_RC=$?")
+    if bios_mode == "1":
+        c.expect(r"Continue in legacy BIOS mode anyway\?", timeout=300); time.sleep(0.5); c.send("y")
     c.expect(r"Continue to disk selection", timeout=300); time.sleep(0.5); c.send("y")
     c.expect(r"Target disk:", timeout=30); time.sleep(0.5); c.send("\r")
     c.expect(r"Username:", timeout=30); time.sleep(0.5); c.send("\r")
@@ -151,11 +181,11 @@ kill "$qemu_pid" 2>/dev/null || true; wait "$qemu_pid" 2>/dev/null || true; qemu
 user=$(tr -d '[:space:]' < "$repo/nixos/core/username")
 boot_vm
 sleep 25
-vnc_cmd "shot:$dir/1-lock.png" "type:testpass123" "key:enter" "pause:10" "shot:$dir/2-unlocked.png"
-vnc_cmd "key:ctrl-alt-f2" "pause:3" "type:$user" "key:enter" "pause:2" \
-  "type:testpass123" "key:enter" "pause:5" \
-  "type:sudo systemctl start serial-getty@ttyS0" "key:enter" "pause:2" \
-  "type:testpass123" "key:enter" "pause:3"
+vnc_cmd capture "$dir/1-lock.png" type testpass123 key enter pause 10 capture "$dir/2-unlocked.png"
+vnc_cmd key ctrl-alt-f2 pause 3 type "$user" key enter pause 2 \
+  type testpass123 key enter pause 5 \
+  type "sudo systemctl start serial-getty@ttyS0" key enter pause 2 \
+  type testpass123 key enter pause 3
 
 "$py" - "$dir/serial" "$user" <<'PY'
 import socket, sys, time
@@ -184,14 +214,20 @@ check() {
   if root "$2 && echo yes || echo no" | grep -qw yes; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi
 }
 cs=$(root 'ls -d /nix/store/*-cryptsetup-*/bin/cryptsetup 2>/dev/null | head -n1' | tr -d '[:space:]')
-check "boot: no store-verify tamper stop" '[ "$(cat /run/mujo-store-verify)" = ok ]'
+if [ "$bios" = 1 ]; then
+  check "bios: booted without EFI" '! [ -d /sys/firmware/efi ]'
+  check "bios: store-verify disabled and pub removed" '! [ -e /run/mujo-store-verify ] && ! [ -e /home/user/nixconf/nixos/security/store-verify.pub ]'
+  check "bios: no /var/lib/sbctl mount" '! mountpoint -q /var/lib/sbctl'
+else
+  check "boot: no store-verify tamper stop" '[ "$(cat /run/mujo-store-verify)" = ok ]'
+  check "secureboot: keys in /var/lib/sbctl" 'mountpoint -q /var/lib/sbctl && [ -e /var/lib/sbctl/keys/db/db.key ] && [ -e /var/lib/sbctl/mujo-store.key ]'
+fi
 check "boot: autologin session" "loginctl list-sessions --no-legend | grep -q ' 1000 $user '"
 check "unlock: data volume open" '! [ -e /run/mujo/data-locked ] && mountpoint -q /persist/userdata && mountpoint -q /persist/usercache'
 check "unlock: cryptsetup status data active" "$cs status data | grep -q 'is active'"
 check "repo: /home/user/nixconf owned by uid 1000" '[ "$(stat -c %u /home/user/nixconf)" = 1000 ]'
 check "repo: git status works" "su - $user -c 'git -C /home/user/nixconf status' >/dev/null"
 check "identity: hostname and username" "[ \"\$(hostname)\" = main ] && [ \"\$(id -un 1000)\" = $user ]"
-check "secureboot: keys in /var/lib/sbctl" 'mountpoint -q /var/lib/sbctl && [ -e /var/lib/sbctl/keys/db/db.key ] && [ -e /var/lib/sbctl/mujo-store.key ]'
 
 echo "$fails failed"
 exit $((fails > 0))

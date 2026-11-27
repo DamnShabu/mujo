@@ -23,7 +23,7 @@ sudo nix --extra-experimental-features 'nix-command flakes' \
   run github:DamnShabu/mujo#install
 ```
 
-It wipes the chosen disk, partitions and formats (`disko`), sets your username and LUKS2/login password, generates `nixos/hosts/generic/_machine.nix`, creates Secure Boot and store-verify keys on the encrypted volume, copies the configured repo into `~/nixconf`, and runs `nixos-install --flake …#generic`.
+It wipes the chosen disk, partitions and formats (`disko`), sets your username and LUKS2/login password, generates `nixos/hosts/generic/_machine.nix`, creates Secure Boot and store-verify keys on the encrypted volume, copies the configured repo into `~/nixconf`, and runs `nixos-install --flake …#generic`. Legacy BIOS also works (with Secure Boot and `store-verify` disabled), though UEFI is recommended.
 
 ### Manual fallback
 

@@ -39,11 +39,24 @@ trap on_err ERR
 # 1. Preflight checks
 step="1/11 Preflight checks"
 [ "$(id -u)" -eq 0 ] || die "Run as root (with sudo)."
-[ -d /sys/firmware/efi ] || die "UEFI boot mode is required (/sys/firmware/efi not found)."
 [ "$(uname -m)" = "x86_64" ] || die "x86_64 architecture is required."
 [ -n "$MUJO_FLAKE" ] && [ -d "$MUJO_FLAKE" ] || die "Flake source path is missing."
 curl -fsSIL --max-time 5 https://cache.nixos.org >/dev/null ||
   die "Network unreachable (cannot reach cache.nixos.org). Connect to the internet first."
+
+bios=0
+if [ ! -d /sys/firmware/efi ]; then
+  bios=1
+  gum style --border rounded --border-foreground 214 --padding "1 2" \
+    "$(gum style --bold --foreground 214 'Legacy BIOS mode detected (/sys/firmware/efi not found)')" \
+    "" \
+    "Legacy BIOS boot works (GRUB), but Secure Boot and the boot-time" \
+    "store tamper check (store-verify) will be disabled." \
+    "UEFI is recommended — switch your firmware to UEFI mode if it has it."
+  if ! gum confirm "Continue in legacy BIOS mode anyway?"; then
+    exit 0
+  fi
+fi
 
 # 2. Welcome
 step="2/11 Welcome"
@@ -141,14 +154,16 @@ unset pw pw2
 # 5. Summary + typed confirmation
 step="5/11 Confirm disk wipe"
 disk_base=$(basename "$disk_dev")
-gum style --border rounded --border-foreground 214 --padding "1 2" \
-  "$(gum style --bold 'Installation summary')" \
-  "Disk:     $picked" \
-  "By-ID:    $target_dev" \
-  "Username: $username (home: /home/user)" \
-  "Layout:   tmpfs /, 40%VG system LV, LUKS2 encrypted data LV" \
-  "" \
-  "$(gum style --foreground 196 "ALL DATA ON $disk_dev WILL BE DESTROYED.")"
+summary_lines=(
+  "$(gum style --bold 'Installation summary')"
+  "Disk:     $picked"
+  "By-ID:    $target_dev"
+  "Username: $username (home: /home/user)"
+  "Layout:   tmpfs /, 40%VG system LV, LUKS2 encrypted data LV"
+)
+[ "$bios" = 1 ] && summary_lines+=("Boot:     Legacy BIOS (GRUB; Secure Boot & store-verify off)")
+summary_lines+=("" "$(gum style --foreground 196 "ALL DATA ON $disk_dev WILL BE DESTROYED.")")
+gum style --border rounded --border-foreground 214 --padding "1 2" "${summary_lines[@]}"
 
 confirm=$(gum input --placeholder "$disk_base" --header "Type '$disk_base' to confirm wiping $disk_dev:")
 if [ "$confirm" != "$disk_base" ]; then
@@ -164,8 +179,18 @@ chmod -R u+w "$workdir"
 printf '%s\n' "$username" > "$workdir/nixos/core/username"
 
 hwcfg=$(nixos-generate-config --no-filesystems --show-hardware-config)
+machine_header="{...}: {"
+machine_boot=""
+if [ "$bios" = 1 ]; then
+  machine_header="{lib, ...}: {"
+  machine_boot="  security.mujo.boot.secureBoot = lib.mkForce false;
+  boot.loader.grub.devices = lib.mkForce [\"$target_dev\"];
+  boot.loader.grub.efiSupport = lib.mkForce false;
+  boot.loader.grub.efiInstallAsRemovable = lib.mkForce false;
+"
+fi
 cat > "$workdir/nixos/hosts/generic/_machine.nix" <<EOF
-{...}: {
+$machine_header
   imports = [
     (
 $hwcfg
@@ -173,7 +198,7 @@ $hwcfg
   ];
   disko.devices.disk.main.device = "$target_dev";
   disko.devices.lvm_vg.btrfs_vg.lvs.data.content.passwordFile = "$pwfile";
-}
+$machine_boot}
 EOF
 git -C "$workdir" init -q
 git -C "$workdir" add -A
@@ -207,18 +232,22 @@ fi
 ud=$(mktemp -d /tmp/mujo-userdata.XXXXXX)
 mount -t btrfs -o subvol=userdata,noatime,compress=zstd:1 /dev/mapper/data "$ud"
 
-install -d -m 700 "$ud/sbctl"
-sbctl_conf=$(mktemp /tmp/mujo-sbctl.XXXXXX)
-printf 'keydir: %s/sbctl/keys\nguid: %s/sbctl/GUID\n' "$ud" "$ud" > "$sbctl_conf"
-sbctl --disable-landlock --config "$sbctl_conf" create-keys
-rm -f "$sbctl_conf"
-sbctl_conf=""
+if [ "$bios" = 0 ]; then
+  install -d -m 700 "$ud/sbctl"
+  sbctl_conf=$(mktemp /tmp/mujo-sbctl.XXXXXX)
+  printf 'keydir: %s/sbctl/keys\nguid: %s/sbctl/GUID\n' "$ud" "$ud" > "$sbctl_conf"
+  sbctl --disable-landlock --config "$sbctl_conf" create-keys
+  rm -f "$sbctl_conf"
+  sbctl_conf=""
 
-(
-  umask 077
-  openssl genpkey -algorithm ed25519 -out "$ud/sbctl/mujo-store.key"
-)
-openssl pkey -in "$ud/sbctl/mujo-store.key" -pubout > "$workdir/nixos/security/store-verify.pub"
+  (
+    umask 077
+    openssl genpkey -algorithm ed25519 -out "$ud/sbctl/mujo-store.key"
+  )
+  openssl pkey -in "$ud/sbctl/mujo-store.key" -pubout > "$workdir/nixos/security/store-verify.pub"
+else
+  rm -f "$workdir/nixos/security/store-verify.pub"
+fi
 git -C "$workdir" add -A
 
 install -d -o 1000 -g 100 -m 700 "$ud/home/user"
@@ -226,9 +255,11 @@ install -d -o 1000 -g 100 -m 755 "$ud/home/user/nixconf"
 cp -a "$workdir"/. "$ud/home/user/nixconf"/
 chown -R 1000:100 "$ud/home/user/nixconf"
 
-# Expose the encrypted sbctl keys during nixos-install so lzbt + mujoStoreSign sign the boot chain and store closure.
-install -d -m 700 /mnt/var/lib/sbctl
-mount --bind "$ud/sbctl" /mnt/var/lib/sbctl
+if [ "$bios" = 0 ]; then
+  # Expose the encrypted sbctl keys during nixos-install so lzbt + mujoStoreSign sign the boot chain and store closure.
+  install -d -m 700 /mnt/var/lib/sbctl
+  mount --bind "$ud/sbctl" /mnt/var/lib/sbctl
+fi
 
 # 10. Install NixOS
 step="10/11 Install NixOS"
@@ -238,7 +269,7 @@ nixos-install --flake "$workdir#generic" --root /mnt --no-root-passwd
 # 11. Unmount & Done
 step="11/11 Unmount and finish"
 say "[$step] Unmounting filesystems and locking encrypted volume..."
-umount /mnt/var/lib/sbctl
+mountpoint -q /mnt/var/lib/sbctl && umount /mnt/var/lib/sbctl
 umount "$ud"
 rmdir "$ud"
 ud=""
@@ -246,13 +277,19 @@ umount -R /mnt
 cryptsetup close data
 vgchange -an btrfs_vg || true
 
-gum style --border rounded --border-foreground 10 --padding "1 2" \
-  "$(gum style --bold --foreground 10 'Installation complete!')" \
-  "" \
-  "1. Remove the live USB and reboot." \
-  "2. Log in with your password at the lock screen to unlock your data." \
-  "3. Secure Boot auto-enrollment files are prepared after your first unlock" \
-  "   (see docs/physical-security.md §2a to enforce Secure Boot in firmware)."
+done_lines=(
+  "$(gum style --bold --foreground 10 'Installation complete!')"
+  ""
+  "1. Remove the live USB and reboot."
+  "2. Log in with your password at the lock screen to unlock your data."
+)
+if [ "$bios" = 0 ]; then
+  done_lines+=(
+    "3. Secure Boot auto-enrollment files are prepared after your first unlock"
+    "   (see docs/physical-security.md §2a to enforce Secure Boot in firmware)."
+  )
+fi
+gum style --border rounded --border-foreground 10 --padding "1 2" "${done_lines[@]}"
 
 if gum confirm "Reboot now?"; then
   systemctl reboot
