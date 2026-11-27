@@ -60,6 +60,25 @@
     sbctl = config.boot.lanzaboote.enable;
     homeUnits = bindUnits ++ fileUnits ++ lib.optional sbctl "var-lib-sbctl.mount";
 
+    # A login's password to the unlock helper, while the data is locked.
+    # Optional: it never decides the login.
+    pamDataUnlock = order: {
+      inherit order;
+      control = "optional";
+      modulePath = "${config.security.pam.package}/lib/security/pam_exec.so";
+      args = [
+        "quiet"
+        "expose_authtok"
+        (toString (pkgs.writeShellScript "mujo-data-unlock-pam" ''
+          [ "$PAM_USER" = ${user} ] && [ -e /run/mujo/data-locked ] || exit 0
+          # pam_exec ends the password with a NUL
+          ${pkgs.coreutils}/bin/tr -d '\0' |
+            ${pkgs.socat}/bin/socat -t 120 - UNIX-CONNECT:/run/mujo-unlock.sock |
+            ${pkgs.gnugrep}/bin/grep -q '^ok'
+        ''))
+      ];
+    };
+
     # niri until the unlock: the session's config without its key bindings
     # or yami's include (which brings yami's own). Everything else (screens,
     # input, look) as usual.
@@ -90,8 +109,10 @@
       s.connect("/run/mujo-unlock.sock")
       s.sendall(pw)
       s.shutdown(socket.SHUT_WR)
-      if s.makefile("rb").read().strip() != b"ok":
+      r = s.makefile("rb").read().split()
+      if not r or r[0] != b"ok":
           sys.exit(1)
+      resumed = r[1:] == [b"resumed"]
 
       # The login keyring has the same password. Its daemon started on the
       # empty keyrings dir (PAM, at login): replace it with one that reads them.
@@ -99,6 +120,9 @@
           ["${pkgs.systemd}/bin/systemd-run", "--user", "--scope", "--collect", "--quiet",
            "${pkgs.gnome-keyring}/bin/gnome-keyring-daemon", "--replace", "--unlock", "--components=pkcs11,secrets"],
           input=pw, stdout=subprocess.DEVNULL)
+      # After a suspend (data-sleep.nix) the rest is already in place.
+      if resumed:
+          sys.exit(0)
       # What already read the empty home at login.
       subprocess.run(
           ["${pkgs.systemd}/bin/systemctl", "--user", "try-restart",
@@ -133,7 +157,9 @@
     helperSandbox = {
       CapabilityBoundingSet = ["CAP_SYS_ADMIN" "CAP_DAC_OVERRIDE" "CAP_IPC_LOCK" "CAP_SYS_RESOURCE" "CAP_MKNOD" "CAP_CHOWN" "CAP_FOWNER"];
       NoNewPrivileges = true;
-      ProtectHome = "read-only";
+      # Not read-only: that remounts /home's binds, and hangs while the
+      # volume under them is suspended (data-sleep.nix).
+      ProtectHome = true;
       PrivateTmp = true;
       IPAddressDeny = "any";
       RestrictAddressFamilies = ["AF_UNIX" "AF_NETLINK"];
@@ -221,8 +247,18 @@
         Type = "oneshot";
         RemainAfterExit = true;
       };
+      path = [pkgs.btrfs-progs];
       script =
         lib.optionalString sbctl "install -d -m 700 /persist/userdata/sbctl\n"
+        # data-sleep.nix: room for all of RAM, on the encrypted volume (at
+        # most half its free space: a small disk, the VM's, still gets one)
+        + ''
+          if [ ! -e /persist/usercache/swapfile ]; then
+            mem=$(sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo)
+            free=$(($(df --output=avail -k /persist/usercache | tail -1) / 2))
+            btrfs filesystem mkswapfile --size "$((mem < free ? mem : free))k" /persist/usercache/swapfile
+          fi
+        ''
         + lib.concatMapStrings (s: ''
           install -d -o ${user} -g ${group} -m 700 /persist/${s}${home}
           ${pkgs.util-linux}/bin/runuser -u ${user} -- mkdir -p -- ${lib.escapeShellArgs (map (d: "/persist/${s}${home}/${d}") dirs.${s})}
@@ -256,7 +292,7 @@
     };
     systemd.services."mujo-data-unlock@" = {
       description = "open the encrypted user data";
-      path = [pkgs.cryptsetup pkgs.util-linux];
+      path = [pkgs.cryptsetup pkgs.util-linux pkgs.lvm2];
       serviceConfig =
         {
           # MaxConnections=1: a client that never closes its end held the
@@ -276,7 +312,14 @@
         install -d -m 700 /run/mujo-priv
         exec 9>/run/mujo-priv/lock
         flock 9
-        if [ -e /dev/mapper/data ]; then
+        if [ -e /dev/mapper/data ] && dmsetup info data | grep -q SUSPENDED; then
+          # Suspended with its key wiped (data-sleep.nix): the password brings it back.
+          printf %s "$pw" | cryptsetup luksResume --disable-keyring --key-file=- data
+          rm -f /run/mujo/data-locked
+          systemctl start --no-block mujo-data-wake.service
+          echo ok resumed
+          exit 0
+        elif [ -e /dev/mapper/data ]; then
           # Already open (an earlier try whose mounts failed, or a lock
           # state out of step): the password is still checked. "ok" without
           # it unlocked the screen for any password.
@@ -308,7 +351,7 @@
       # session and closed the data mid-rebuild. The new unit file still
       # takes over (daemon-reload), so the next logout runs the new script.
       restartIfChanged = false;
-      path = [pkgs.cryptsetup pkgs.procps pkgs.util-linux pkgs.systemd];
+      path = [pkgs.cryptsetup pkgs.procps pkgs.util-linux pkgs.systemd pkgs.lvm2];
       serviceConfig =
         helperSandbox
         // {
@@ -329,8 +372,17 @@
             systemctl kill -s KILL user-${toString uid}.slice 2>/dev/null || true
             pkill -KILL -u ${user} || true
             for _ in $(seq 50); do pgrep -u ${user} >/dev/null || break; sleep 0.1; done
+            # the swapfile off before the unmount, once its pages' owners are gone (data-sleep.nix)
+            systemctl start mujo-data-wake.service || true
             if systemctl stop mujo-data.target ${lib.escapeShellArgs (homeUnits ++ storeMounts)} &&
-              cryptsetup close data; then
+              { cryptsetup close data || dmsetup remove data; }; then
+              exit 0
+            fi
+            # Released while suspended (data-sleep.nix: mujo-data-drop): no key,
+            # all its I/O fails, but the swapfile pins it until the restart
+            # the guest's logout ends in (swapoff needs the fs it made read-only).
+            if dmsetup table data 2>/dev/null | grep -q ' error'; then
+              echo "data released without its key; it stays mounted until the next boot" >&2
               exit 0
             fi
             # Still open: no guest on top of it.
@@ -339,6 +391,23 @@
             exit 1
           '';
         };
+    };
+
+    # A logout while the data is suspended with its key wiped
+    # (data-sleep.nix): user@ waited forever for programs frozen with their
+    # memory on the volume. This stops before user@ does and releases it.
+    systemd.services.mujo-data-unwedge = {
+      description = "let a suspended session's programs end at logout";
+      wantedBy = ["user@${toString uid}.service"];
+      partOf = ["user@${toString uid}.service"];
+      after = ["user@${toString uid}.service"];
+      restartIfChanged = false;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = "${pkgs.coreutils}/bin/true";
+        ExecStop = "${pkgs.systemd}/bin/systemctl start mujo-data-drop.service";
+      };
     };
 
     # The guest: its own account, never this user's. It has no password and
@@ -409,6 +478,8 @@
         SystemCallFilter = ["@system-service" "~@privileged @resources"];
       };
       script = ''
+        # a suspended volume first, or the logout hangs on it (data-sleep.nix)
+        ${pkgs.systemd}/bin/systemctl start mujo-data-drop.service || true
         mkdir -p /run/mujo
         touch /run/mujo/guest-next
         echo ok
@@ -437,6 +508,11 @@
           rm -rf --one-file-system /home/guest
           install -d -o guest -g guest -m 700 /home/guest
           find /tmp /var/tmp /dev/shm -xdev -user guest -delete 2>/dev/null || true
+          # A fresh boot before the owner types the password: whatever the
+          # guest left in RAM (a root exploit included) is gone with the tmpfs
+          # root, and the boot chain is measured again. Not when the machine
+          # is already going down (this stops then too).
+          [ "$(systemctl is-system-running)" = stopping ] || systemctl reboot --no-block
         '';
       };
     };
@@ -452,22 +528,12 @@
     # login": the password is checked by then (a substack's "sufficient"
     # ends only the substack), and pam_exec reads the one it set. Optional:
     # it never decides the login. Not for autologin: no password there.
-    security.pam.services.greetd.rules.auth.mujo-data = {
-      order = config.security.pam.services.greetd.rules.auth.login.order + 100;
-      control = "optional";
-      modulePath = "${config.security.pam.package}/lib/security/pam_exec.so";
-      args = [
-        "quiet"
-        "expose_authtok"
-        (toString (pkgs.writeShellScript "mujo-data-unlock-pam" ''
-          [ "$PAM_USER" = ${user} ] && [ -e /run/mujo/data-locked ] || exit 0
-          # pam_exec ends the password with a NUL
-          ${pkgs.coreutils}/bin/tr -d '\0' |
-            ${pkgs.socat}/bin/socat -t 120 - UNIX-CONNECT:/run/mujo-unlock.sock |
-            ${pkgs.gnugrep}/bin/grep -qx ok
-        ''))
-      ];
-    };
+    security.pam.services.greetd.rules.auth.mujo-data = pamDataUnlock (config.security.pam.services.greetd.rules.auth.login.order + 100);
+    # The text console too: after a suspend (data-sleep.nix) a login there
+    # hung in the shell's start on the locked home. Its password now opens the
+    # data first. After unix-early (which reads the password), before unix
+    # (sufficient: it ends the stack); the helper checks the password itself.
+    security.pam.services.login.rules.auth.mujo-data = pamDataUnlock (config.security.pam.services.login.rules.auth.unix.order - 50);
 
     # The data's password is the login password, always: passwd changes
     # both, and /persist/passwd (hashedPasswordFile), which a boot reads
@@ -500,7 +566,7 @@
           "seteuid"
           (toString (pkgs.writeShellScript "mujo-passwd-check" ''
             [ "$PAM_USER" = ${user} ] || exit 0
-            [ -e /dev/mapper/data ] && exit 0
+            [ -e /dev/mapper/data ] && ! ${pkgs.lvm2}/bin/dmsetup info data | ${pkgs.gnugrep}/bin/grep -q SUSPENDED && exit 0
             echo "the data is locked: unlock it first, its password changes too"
             exit 1
           ''))

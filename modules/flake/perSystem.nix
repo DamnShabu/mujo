@@ -1,4 +1,8 @@
-{inputs, ...}: {
+{
+  inputs,
+  self,
+  ...
+}: {
   imports = [
     inputs.wrapper-modules.flakeModules.wrappers
   ];
@@ -21,7 +25,6 @@
     in {
       # `formatter` (`nix fmt`) is treefmt, from modules/flake/dev.nix.
 
-      packages.claude-code = unstable.claude-code;
       packages.pi-coding-agent = unstable.pi-coding-agent;
 
       # Cubi (CalaKuad1/Minecraft-Local-Server-GUI): desktop GUI that installs
@@ -68,6 +71,30 @@
         install -Dm444 ${pkgs.monocraft}/share/fonts/truetype/*-nerd-fonts-patched.ttc \
           $out/share/fonts/truetype/Monocraft-nerd-fonts-patched.ttc
       '';
+
+      # The script refuses anything but x86_64 itself (preflight).
+      packages.install = pkgs.writeShellApplication {
+        name = "mujo-install";
+        runtimeInputs = with pkgs; [
+          gum
+          inputs.disko.packages.${system}.disko
+          nixos-install-tools
+          mkpasswd
+          git
+          util-linux
+          coreutils
+          gnugrep
+          gawk
+          cryptsetup
+          lvm2
+          sbctl
+          openssl
+          curl
+        ];
+        runtimeEnv.MUJO_FLAKE = "${self}";
+        meta.mainProgram = "mujo-install";
+        text = builtins.readFile ../../nixos/hosts/generic/install.sh;
+      };
     };
   };
 }

@@ -42,7 +42,7 @@
       # - org.freedesktop.Flatpak (`flatpak-spawn --host`): any command on
       #   the host, as this user;
       # - host/home: write ~/.config (fish, autostart, systemd --user),
-      #   ~/nixconf (built as root by the next rebuild), ~/.claude;
+      #   ~/nixconf (built as root by the next rebuild);
       # - org.freedesktop.secrets: the whole unlocked login keyring,
       #   Brave's Safe Storage key among it.
       # Each keeps only the folders it works in. Files elsewhere still open

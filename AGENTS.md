@@ -24,6 +24,7 @@ nix flake show                                                 # inspect outputs
 bash tests/run-all-tests.sh                                    # security acceptance tests (checks the RUNNING system)
 bash tests/hardware/test-gpu.sh                                # GPU on the running system: driver, firmware, ReBAR, hangs/resets this boot
 bash tests/vm/run.sh                                           # boot the host config as a real installed system in a throwaway VM
+sudo nix --extra-experimental-features 'nix-command flakes' run github:DamnShabu/mujo#install # TUI installer for generic x86_64 UEFI
 ```
 
 ## SELF-CHECKS
@@ -37,6 +38,10 @@ nix shell nixpkgs#shellcheck -c shellcheck -S warning \
   $(git ls-files '*.sh')                         # every tracked script; must stay silent
 python3 nixos/apps/tryx/check.py                 # tryx panel wire format
 python3 nixos/desktop/welcome/check.py           # welcome wizard helpers
+python3 nixos/apps/pi-agy-on-stop-check.py       # agy subagent Stop hook (result hand-off to pi)
+nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [p.mcp p.vncdotool p.service-identity])' -c python3 nixos/apps/vm-mcp/check.py # vm-mcp server helpers
+python3 nixos/security/sentry/check.py           # mujo-sentry input-anomaly scoring
+bash nixos/security/store-verify-check.sh        # store tamper check: sign, verify, tampered copies (~30 s)
 ```
 
 ## CORE CONSTRAINTS
@@ -44,8 +49,8 @@ python3 nixos/desktop/welcome/check.py           # welcome wizard helpers
 - **`--flake` takes an absolute path.** pkexec runs as root from `/root`, so `.#main` resolves there and fails.
 - **`git add` new files before rebuilding.** The flake source is git; untracked files are invisible to the build.
 - **The host boots via lanzaboote** (`security.mujo.boot.secureBoot = true`, set in `nixos/hosts/main/_boot.nix`; signing keys on the encrypted data volume, bound to `/var/lib/sbctl` only while it is open — a rebuild with the data locked refuses to install rather than write unsigned images; generated and enrolled by lanzaboote's `autoGenerateKeys`/`autoEnrollKeys` at the first unlock, fresh installs included). Whether the firmware *enforces* the signatures is a manual firmware step, `docs/physical-security.md` §2a; check with `mujo-secureboot status`. Until it enforces, and while the firmware has no setup password, physical access can still switch Secure Boot off. Rollback: disable Secure Boot in firmware, or set the switch to false and rebuild from a working generation.
-- **No hibernation.** Swap is re-keyed with a random key every boot (`randomEncryption` in `disko.nix`), so there is no stable key to resume under; NixOS adds `nohibernate` to the kernel params for the same reason. `security.mujo.storage.encryptedSwap` asserts this at build time.
-- **User data is encrypted; the system is not.** `persistence.data` and `persistence.cache` live on the LUKS2 volume `btrfs_vg/data` (`disko.nix`), which boot never opens: autologin brings the session up behind yami's lock screen, and its password opens the volume (`nixos/security/data-lock.nix`, `nixos/desktop/yami-data-unlock.patch`); "guest" there logs out straight into a separate account (`guest`, uid 1001: no password, not wheel, home wiped at logout). Persist with `persistence.plain.directories` only what the session needs before the unlock, unencrypted (today: yami's look, the welcome mark). A login-password change does not change the volume's: `cryptsetup luksChangeKey /dev/btrfs_vg/data` as well.
+- **No hibernation; suspend wipes the data key.** Swap is zram plus, while the data is open, a swapfile on the data volume (`nixos/security/data-sleep.nix`); the disk swap partition is unused. On suspend the user's programs are frozen and pushed to that swapfile and the volume is `luksSuspend`-ed: the lock screen's password brings it back. `security.mujo.storage.encryptedSwap` still forbids a resume device.
+- **User data is encrypted; the system is not.** `persistence.data` and `persistence.cache` live on the LUKS2 volume `btrfs_vg/data` (`disko.nix`), which boot never opens: autologin brings the session up behind yami's lock screen, and its password opens the volume (`nixos/security/data-lock.nix`, `nixos/desktop/yami-data-unlock.patch`); "guest" there logs out straight into a separate account (`guest`, uid 1001: no password, not wheel, home wiped at logout). Persist with `persistence.plain.directories` only what the session needs before the unlock, unencrypted (today: yami's look, the welcome mark). `passwd` changes both the login password (`/persist/passwd`) and the data volume's passphrase, only while the data is open.
 - **`security.mujo.devices.dmaProtection` is deliberately off** because it acts during early device initialisation. Turn it on by itself (never together with a bootloader change), with a known-good generation still selectable in the boot menu. `dmaProtection = false` is enforced, not just left unset: `devices.nix` appends `intel_iommu=off efi=no_disable_early_pci_dma` last on the command line, so no other module (a hardening preset such as nix-mineral) can switch the IOMMU on behind it. That also overrules a firmware's own IOMMU opt-in (Thunderbolt "Kernel DMA Protection"); this board has none, but on one that does, turn `dmaProtection` on instead.
 - **The GPU is an RX 9060 XT (Navi 44, RDNA4), configured in `nixos/hosts/main/_gpu.nix`.** It asserts kernel ≥ 6.12 (the first with GFX 12 in amdgpu) and Mesa ≥ 25.0 at build time, so a kernel pin that would drop the card fails `nix flake check` instead of booting without GPU acceleration. Flatpak apps (Steam, Proton) render with their runtime's Mesa, not the host's; `nixos/apps/flatpak.nix` keeps Flathub updated weekly for that reason. Never add `page_poison=1` to the kernel parameters: the kernel lets it override `init_on_alloc`/`init_on_free` and switches both off (`nixos/security/kernel.nix`).
 - **Never hardcode the username or `/home/<name>`.** The login name (`config.preferences.user.name`, from tracked `nixos/core/username`) is interchangeable; the account is uid 1000 with fixed home `config.preferences.user.home` (`/home/user`). Build paths from `home`, never from `name`.
@@ -53,19 +58,21 @@ python3 nixos/desktop/welcome/check.py           # welcome wizard helpers
 - **Read colors from `self.theme.base00..base0F`** (`modules/flake/theme.nix`) in Nix for anything that is themed chrome.
 - **Home config is hjem** (`hjem.users."${user}".files/...`), not home-manager.
 - **Check `modules/flake/perSystem.nix` before assuming a package is upstream** — `cubi` and `monocraft-nerd` are built there.
+- **`hostMain = hostCommon + main-only hardware`** (`nixos/hosts/main/configuration.nix`); new machine-specific settings go in `nixos/hosts/main/_main-hardware.nix`.
 
 ## LAYOUT
 
 ```
 nixos/
-├── hosts/main/   configuration.nix -> nixosConfigurations.main + nixosModules.hostMain;
-│                 _boot.nix, _networking.nix, _hardware-and-services.nix, _gpu.nix, _usbguard.nix,
-│                 disko.nix, checks.nix (re-exports the toplevel as checks.hostMain)
+├── hosts/main/   configuration.nix -> nixosConfigurations.main + nixosModules.hostCommon/hostMain;
+│                 _boot.nix, _networking.nix, _hardware-and-services.nix, _gpu.nix, _main-hardware.nix, _usbguard.nix,
+│                 disko.nix, checks.nix (re-exports the toplevels as checks.hostMain/hostGeneric)
+├── hosts/generic/ configuration.nix -> nixosConfigurations.generic; _machine.nix (installer-generated), install.sh
 ├── core/         base options, user, persistence, impermanence, nix daemon, hjem, ui-overrides
 ├── desktop/      session, GTK, plymouth, notifications, auth prompts, shell (yami), welcome wizard
-├── security/     modular security architecture (baseline, kernel, boot, storage, data-lock, network, users, devices, audit, privacy, mineral)
+├── security/     modular security architecture (baseline, kernel, boot, storage, data-lock, data-sleep, sentry, network, users, devices, audit, privacy, mineral, store-verify)
 ├── services/     daemons (pipewire, mullvad, minecraft: rootless podman + playit tunnel, searxng for pi)
-├── apps/         per-app integrations (flatpak, brave-origin, claude-code, steam, …)
+├── apps/         per-app integrations (flatpak, brave-origin, pi, steam, virt, …)
 └── overrides/    machine-local drop-ins — see nixos/overrides/README.md
 
 modules/
@@ -94,14 +101,15 @@ docs/agents/      issue-tracker + domain-doc conventions consumed by skills
 ## CODING AGENTS
 
 This file is the only agent instruction file; it applies to whichever coding
-agent works in the repo (installed: `nixos/apps/pi.nix`, `nixos/apps/claude-code.nix`).
+agent works in the repo (installed: `nixos/apps/pi.nix`).
 
 - **`.agents/` is the agent tree.** `.agents/rules/*.md` holds shared rules
   (`~/.agents` is persisted in `nixos/core/general.nix`); `rtk.md` there mandates prefixing
   shell commands with `rtk`, a proxy that compresses command output before it reaches the
   model. `.agents/skills/*` holds every repo skill (`handoff`, `hygiene`, `overhaul`).
-- **MCP**: checked-in `.mcp.json` declares the repo's one server, `nixos` (`mcp-nixos`,
-  installed system-wide in `nixos/core/nix.nix`).
+- **MCP**: checked-in `.mcp.json` declares `nixos` (`mcp-nixos`, installed system-wide in
+  `nixos/core/nix.nix`) and `vm` (`mujo-vm-mcp`, `nixos/apps/vm-mcp/`); `.pi/mcp.json`
+  and `nixos/apps/pi.nix` register `vm` for pi and agy.
 - **Issues**: GitHub Issues on `DamnShabu/mujo` via the `gh` CLI
   (`docs/agents/issue-tracker.md`). Triage labels: `needs-triage`, `needs-info`,
   `ready-for-agent`, `ready-for-human`, `wontfix` (`docs/agents/triage-labels.md`).
@@ -116,7 +124,7 @@ agent works in the repo (installed: `nixos/apps/pi.nix`, `nixos/apps/claude-code
 | Storage model | `docs/storage-model.md` |
 | Physical & boot security | `docs/physical-security.md` |
 | Privacy & metadata model | `docs/privacy-model.md` |
-| Security test suite layout | `docs/security-tests.md` §4 |
+| Security test suite layout | `docs/security-tests.md` §3 |
 | Performance budget | `docs/performance-budget.md` |
 | Machine-local overrides | `nixos/overrides/README.md` |
 | Issues & specs (`gh` in `DamnShabu/mujo`) | `docs/agents/issue-tracker.md` |

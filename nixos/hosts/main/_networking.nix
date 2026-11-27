@@ -26,8 +26,4 @@
       "::ffff:0:0/96" = 100;
     };
   };
-
-  # all/default (security/network.nix) are 0, but eno1 came up with 1:
-  # name it. The firewall drops ICMPv6 redirects anyway.
-  boot.kernel.sysctl."net.ipv6.conf.eno1.accept_redirects" = 0;
 }

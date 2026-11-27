@@ -28,6 +28,8 @@ run_test "$SCRIPT_DIR/network/test-firewall-rules.sh"
 run_test "$SCRIPT_DIR/physical/test-physical-extraction.sh"
 run_test "$SCRIPT_DIR/recovery/test-recovery-bypass.sh"
 run_test "$SCRIPT_DIR/redteam/test-boundary-violations.sh"
+run_test "$SCRIPT_DIR/redteam/test-privilege.sh"
+run_test "$SCRIPT_DIR/redteam/test-vm-escape.sh"
 run_test "$SCRIPT_DIR/hardware/test-gpu.sh"
 
 echo ""

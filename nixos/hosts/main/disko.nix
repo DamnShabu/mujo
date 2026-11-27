@@ -1,8 +1,8 @@
-{
+{lib, ...}: {
   flake.diskoConfigurations.hostMain = {
     disko.devices = {
       disk.main = {
-        device = "/dev/disk/by-id/nvme-Samsung_SSD_990_PRO_4TB_S7DPNJ0Y311033P";
+        device = lib.mkOptionDefault "/dev/disk/by-id/nvme-Samsung_SSD_990_PRO_4TB_S7DPNJ0Y311033P";
         type = "disk";
         content = {
           type = "gpt";
@@ -25,19 +25,13 @@
                 mountOptions = ["umask=0077"];
               };
             };
+            # Unused, kept so the layout stays as installed. It was swap under a
+            # per-boot random key; that key sits in RAM, so a suspended machine
+            # gave it away with the pages. Swap is now zram (RAM) and, while
+            # the data is open, a swapfile on the data volume
+            # (security/data-sleep.nix).
             swap = {
               size = "16G";
-              content = {
-                type = "swap";
-                # Re-keyed with a fresh random key on every boot, so pages that
-                # held plaintext are unrecoverable once the machine powers off.
-                # This is what makes the "remove the SSD" test pass for swap.
-                #
-                # It rules out hibernation: a resume image cannot be read back
-                # under a key that no longer exists. zram (50% of RAM) still
-                # absorbs normal pressure and this partition remains overflow.
-                randomEncryption = true;
-              };
             };
             root = {
               name = "root";

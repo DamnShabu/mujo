@@ -14,30 +14,49 @@ pkexec nixos-rebuild switch --flake /home/user/nixconf#main
 
 ## Fresh install
 
-> Run from a **NixOS live USB**, not from the system being replaced.
+> Run from a **NixOS live USB** (UEFI, x86_64), not from the system being replaced.
+
+### Guided installer
+
+```bash
+sudo nix --extra-experimental-features 'nix-command flakes' \
+  run github:DamnShabu/mujo#install
+```
+
+It wipes the chosen disk, partitions and formats (`disko`), sets your username and LUKS2/login password, generates `nixos/hosts/generic/_machine.nix`, creates Secure Boot and store-verify keys on the encrypted volume, copies the configured repo into `~/nixconf`, and runs `nixos-install --flake …#generic`.
+
+### Manual fallback
 
 From a checkout of this repo on the live system (`git clone … nixconf && cd nixconf`):
 
 ```bash
-# 1. Partition + format. disko.nix is a flake-parts module, so it is addressed
-#    through the flake (diskoConfigurations.hostMain), not as a file. It targets
-#    the NVMe by-id path in nixos/hosts/main/disko.nix -- check it matches.
-sudo nix --extra-experimental-features 'nix-command flakes' \
-  run github:nix-community/disko -- --mode disko --flake .#hostMain
+# 1. Configure target hardware + user, and remove main's store-verify public key
+#    (re-enable per docs/physical-security.md §2c after first unlock; an
+#    unsigned fresh store otherwise stops boot at the tamper warning).
+echo "<username>" > nixos/core/username
+# Edit nixos/hosts/generic/_machine.nix with hardware-configuration + disko.devices.disk.main.device
+rm -f nixos/security/store-verify.pub
+git add -A
 
-# 2. Your login password. The account reads its hash from /persist/passwd
-#    (users.users.<name>.hashedPasswordFile); without it the account has no
-#    password and sudo cannot be used.
-nix-shell -p mkpasswd --run 'mkpasswd -m yescrypt' | sudo tee /mnt/persist/passwd >/dev/null
+# 2. Partition + format + mount (`generic` or `.#hostMain` for main).
+sudo nix --extra-experimental-features 'nix-command flakes' \
+  run github:nix-community/disko -- --mode destroy,format,mount --flake .#generic
+
+# 3. Login password hash (read by users.users.<name>.hashedPasswordFile).
+nix-shell -p mkpasswd --run 'mkpasswd -m yescrypt -R 11 -s' | sudo tee /mnt/persist/passwd >/dev/null
 sudo chmod 600 /mnt/persist/passwd
 
-# 3. Put the repo where the system expects it (~/nixconf is persisted).
-sudo mkdir -p /mnt/persist/userdata/home/user
-sudo cp -a . /mnt/persist/userdata/home/user/nixconf
-sudo chown -R 1000:100 /mnt/persist/userdata/home/user
+# 4. Copy the repo onto the encrypted `userdata` subvolume (NOT /mnt/persist/userdata,
+#    which is on the plain root LV and gets hidden underneath the mount after unlock).
+sudo mkdir -p /tmp/userdata
+sudo mount -t btrfs -o subvol=userdata,noatime,compress=zstd:1 /dev/mapper/data /tmp/userdata
+sudo install -d -o 1000 -g 100 -m 700 /tmp/userdata/home/user
+sudo cp -a . /tmp/userdata/home/user/nixconf
+sudo chown -R 1000:100 /tmp/userdata/home/user/nixconf
+sudo umount /tmp/userdata
 
-# 4. Install and reboot.
-sudo nixos-install --flake .#main --root /mnt
+# 5. Install and reboot (`#generic` or `#main`).
+sudo nixos-install --flake .#generic --root /mnt --no-root-passwd
 reboot
 ```
 
