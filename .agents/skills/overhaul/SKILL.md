@@ -28,22 +28,25 @@ Violating any of these fails the task regardless of how good the rest is.
 1. **Never apply.** No `nh os switch`, no `nixos-rebuild switch`, no
    `nixos-rebuild boot`. You verify by evaluation and in VMs. The user applies.
 2. **Never touch credentials.** `/persist/passwd`, `hashedPasswordFile`,
-   anything under `secrets/` or `/persist/secure`. Read-only. If a
+   anything under `secrets/` or `/var/lib/sbctl`. Read-only. If a
    change would require rotating a credential, stop and say so instead.
-3. **Boot-risk switches ship off.** `security.mujo.boot.secureBoot`,
-   `security.mujo.devices.dmaProtection`, `systemd.enableEmergencyMode = false`,
+3. **Boot-risk switches ship off.** `security.mujo.devices.dmaProtection`,
+   `security.mujo.devices.iommuPassthrough`, `systemd.enableEmergencyMode = false`,
    `SYSTEMD_SULOGIN_FORCE`, and any new early-boot kernel parameter
-   (`amd_iommu=*`, `efi=disable_early_pci_dma`, initrd/device-init changes).
+   (`intel_iommu=*`, `efi=disable_early_pci_dma`, initrd/device-init changes).
    Implement fully, document the runbook, default to `false`, say so in the
-   report. `main` is the user's only machine — a failed boot costs them the
+   report (`security.mujo.boot.secureBoot` defaults to `false` in `nixos/security/boot.nix`
+   and is enabled on `main` in `nixos/hosts/main/_boot.nix` — do not alter it unasked).
+   `main` is the user's only machine — a failed boot costs them the
    machine, not a test.
 4. **`git add` new files before any `nix` command.** The flake source is git;
    untracked files do not exist to the build.
 5. **`--flake` takes an absolute path.** `.#main` resolves against `/root`
    under pkexec and fails.
-6. **Never hardcode the username.** `config.preferences.user.name`.
+6. **Never hardcode the username.** `config.preferences.user.name` (and
+   `config.preferences.user.home` for paths).
 7. **Never hardcode a color.** `self.theme.base00..base0F` in Nix.
-8. **New state must be persisted explicitly.** The btrfs root is wiped on boot.
+8. **New state must be persisted explicitly.** The tmpfs root is wiped on boot.
    Any module that writes state declares its own `persistence.*` entry, or the
    feature silently dies on the next reboot.
 
@@ -94,7 +97,7 @@ is green. Commit at every gate — one commit per phase, message naming the phas
 Work on a branch, never on `main`'s working tree without saying so.
 
 **Phase 0 — Baseline.** Record the starting state: `nix flake check` result,
-`git ls-files | wc -l`, the 119 `TODO|FIXME|XXX|HACK|ponytail:` markers with
+`git ls-files | wc -l`, all `TODO|FIXME|XXX|HACK|ponytail:` markers with
 locations, `nix path-info -Sh .#nixosConfigurations.main.config.system.build.toplevel`
 for closure size. Every later claim of
 "improved" is measured against these numbers. Write them into the ledger header.
@@ -114,8 +117,7 @@ Gate: `nix flake check` green, line count strictly lower than phase 0.
 right. Unhandled errors, missing input validation at trust boundaries (D-Bus
 and PAM edges), TOCTOU in anything touching `/persist`, shell scripts without `set
 -euo pipefail`, unquoted expansions, Python without timeouts on subprocess.
-Resolve every one of the 119 debt
-markers: fix it, or delete it, or convert it into a tracked issue with a real
+Resolve every debt marker: fix it, or delete it, or convert it into a tracked issue with a real
 plan — never leave the bare marker.
 
 Cross-check the code against `docs/threat-model.md`. Where the doc claims a
@@ -123,7 +125,9 @@ property the code does not enforce, one of the two is wrong; fix the code and
 say so, or correct the doc and say so.
 
 Gate: `nix flake check` green, `bash tests/vm/run.sh` passes,
-`python3 nixos/apps/tryx/check.py` and `python3 nixos/desktop/welcome/check.py` pass.
+`python3 nixos/apps/tryx/check.py`, `python3 nixos/desktop/welcome/check.py`,
+`python3 nixos/apps/pi-agy-on-stop-check.py`, `python3 nixos/security/sentry/check.py`,
+and `bash nixos/security/store-verify-check.sh` pass.
 
 **Phase 3 — Structure.** Split what is too large to hold in one head, along
 responsibility seams, not line counts — a 900-line file with one job stays.
@@ -178,7 +182,8 @@ with single responsibilities.
 
 **Python.** Type hints on public functions, `subprocess` always with a timeout,
 `pathlib` over string paths, explicit exception types. The existing self-check
-scripts (`nixos/apps/tryx/check.py`, `nixos/desktop/welcome/check.py`) are the pattern — non-trivial
+scripts (`nixos/apps/tryx/check.py`, `nixos/desktop/welcome/check.py`,
+`nixos/apps/pi-agy-on-stop-check.py`, `nixos/security/sentry/check.py`) are the pattern — non-trivial
 new logic leaves one runnable check behind, no framework.
 
 **Tests.** `tests/lib.sh` holds the shared assertions; use them. Tests probe the
@@ -195,6 +200,9 @@ bash tests/vm/run.sh                             # host config in a throwaway VM
 bash tests/run-all-tests.sh                      # probes the RUNNING system
 python3 nixos/apps/tryx/check.py
 python3 nixos/desktop/welcome/check.py
+python3 nixos/apps/pi-agy-on-stop-check.py
+python3 nixos/security/sentry/check.py
+bash nixos/security/store-verify-check.sh
 nix path-info -Sh .#nixosConfigurations.main.config.system.build.toplevel
 ```
 

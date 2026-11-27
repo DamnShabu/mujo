@@ -131,7 +131,7 @@
           # Flatpak exports binaries under the full app ID, not a short name
           # (e.g. /var/lib/flatpak/exports/bin/dev.zed.Zed), so these
           # go through `flatpak run` rather than a bare spawn.
-          "Mod+A".spawn = ["foot" "claude"];
+          "Mod+A".spawn = ["foot" "pi"];
           # new herdr workspace in ~ (nixos/apps/herdr.nix)
           "Mod+Shift+A".spawn = "herdr-new";
           "Mod+B".spawn = "brave-origin";

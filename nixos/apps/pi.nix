@@ -44,7 +44,7 @@
     # The preset (github:amosblomqvist/pi-config, active parts only) plus
     # pi-interactive-subagents and the learn system, laid out as pi's agent
     # dir. Replaces `npm:pi-subagents` and every hand-installed skill.
-    preset = pkgs.runCommand "pi-agent-preset" {} ''
+    preset = pkgs.runCommand "pi-agent-preset" {nativeBuildInputs = [pkgs.nodejs];} ''
       mkdir -p $out/extensions $out/skills $out/agents
       cd $out/extensions
 
@@ -83,6 +83,10 @@
       mkdir -p $TMPDIR/h/.pi/agent/extensions
       HOME=$TMPDIR/h ${lib.getExe pkgs.herdr} integration install pi
       cp $TMPDIR/h/.pi/agent/extensions/herdr-agent-state.ts .
+      # herdr's agy integration: reports conversationId so herdr tracks agy panes.
+      mkdir -p $TMPDIR/g/.gemini/config
+      HOME=$TMPDIR/g ${lib.getExe pkgs.herdr} integration install antigravity-cli
+      cp $TMPDIR/g/.gemini/config/hooks/herdr-agent-state.sh $out/herdr-agy-state.sh
       # Ponytail: "lazy senior dev" rules added to the system prompt, plus
       # /ponytail (lite|full|ultra|off). Its pi-extension reads ../hooks and
       # ../skills, so keep the three together; the manifest loads only the
@@ -90,8 +94,24 @@
       mkdir ponytail
       cp -r ${ponytail}/{hooks,pi-extension,skills} ponytail/
       echo '{"pi":{"extensions":["./pi-extension/index.js"]}}' > ponytail/package.json
+      # Subagents start with --no-extensions; load ponytail back in so they
+      # inherit it (level from PONYTAIL_DEFAULT_MODE, set on the wrapper below).
+      substituteInPlace interactive-subagents/pi-extension/subagents/index.ts --replace-fail \
+        'parts.push("--no-extensions");' \
+        'parts.push("--no-extensions", "-e", "'$out'/extensions/ponytail/pi-extension/index.js");'
+      # Agents with `cli: agy` run in Google's Antigravity CLI instead of pi
+      # (pi-agents/*.md).
+      patch -d interactive-subagents -p1 < ${./pi-subagents-agy.patch}
+      cp ${./pi-agy-on-stop.py} $out/agy-on-stop.py
+      # Ponytail's ultra rules as an always-on agy global rule, for every agy
+      # session, subagent or not (linked into ~/.gemini below).
+      printf -- '---\ntrigger: always_on\n---\n\n' > $out/agy-ponytail.md
+      node -e 'process.stdout.write(require("./ponytail/hooks/ponytail-instructions.js").getPonytailInstructions("ultra"))' >> $out/agy-ponytail.md
+      grep -q 'level: ultra' $out/agy-ponytail.md
       # Names pi's herdr pane after its task, for the sidebar.
       cp ${./pi-herdr-name.ts} herdr-name.ts
+      cp ${./pi-orchestrator.ts} orchestrator.ts
+      cp ${./pi-vm-test.ts} vm-test.ts
       # The terminal shows LaTeX raw ("$6 \div \frac12$"): convert quiz text
       # to Unicode, and steer the model away from writing it.
       cat ${./pi-quiz-tex.ts} >> quiz.ts
@@ -136,10 +156,12 @@
       mkdir -p pdf-reader/.venv/bin
       ln -s ${pdfPython}/bin/python3 pdf-reader/.venv/bin/python
 
-      # learn's researcher overrides the bundled one (same tools, plus teaching notes)
-      cp ${subagents}/agents/{scout,worker}.md ${learn}/agents/*.md $out/agents/
-      # No OpenRouter account: run the GLM agents on the Anthropic login.
+      # Opus orchestrates (pi-orchestrator.ts). scout, researcher and worker
+      # run in the Antigravity CLI on Gemini (pi-agents/*.md); learn's
+      # mermaid/svg-maker stay on pi, their render tools are pi extensions.
+      cp ${learn}/agents/{mermaid,svg}-maker.md ${./pi-agents}/*.md $out/agents/
       chmod u+w $out/agents/*.md
+      # No OpenRouter account: run the GLM agents on the Anthropic login.
       sed -i 's|^model: openrouter/.*|model: anthropic/claude-sonnet-5|' $out/agents/*.md
       ! grep -l '^model: openrouter/' $out/agents/*.md
     '';
@@ -152,21 +174,26 @@
       # (youtube-transcript), rsvg-convert (svg-maker), python3 (skills).
       # The browser's profile defaults to its own (read-only) extension dir.
       # Ponytail starts on its highest level; /ponytail switches per session.
+      # agy runs the Gemini subagents.
       postBuild = ''
         wrapProgram $out/bin/pi \
-          --prefix PATH : ${lib.makeBinPath (with pkgs; [tmux yt-dlp librsvg python3])} \
+          --prefix PATH : ${lib.makeBinPath (with pkgs; [tmux yt-dlp librsvg python3 antigravity-cli])} \
           --set-default PI_BROWSER_PROFILE ${home}/.pi/agent/browser-profile \
           --set-default PONYTAIL_DEFAULT_MODE ultra
       '';
     };
 
     piMount = "${utils.escapeSystemdPath "${home}/.pi"}.mount";
+    geminiMount = "${utils.escapeSystemdPath "${home}/.gemini"}.mount";
+    agyHooks = "${home}/.gemini/config/hooks.json";
+    agyMcp = "${home}/.gemini/config/mcp_config.json";
   in {
-    environment.systemPackages = [pi];
+    environment.systemPackages = [pi pkgs.antigravity-cli];
     environment.etc."pi-agent".source = preset;
 
     # ~/.pi/agent holds auth.json (API keys / OAuth), settings and sessions.
-    persistence.data.directories = [".pi"];
+    # ~/.gemini holds the Antigravity CLI's (agy) login and settings.
+    persistence.data.directories = [".pi" ".gemini"];
 
     # ~/.pi is bound only once the data volume opens (data-lock.nix), which
     # would hide links hjem made at boot. So link the preset in after the
@@ -174,9 +201,10 @@
     systemd.services.pi-agent-preset = {
       # multi-user.target too, so a switch starts it on an already-open
       # volume; the condition skips it at boot, before the unlock.
-      wantedBy = [piMount "multi-user.target"];
-      after = [piMount];
-      unitConfig.ConditionPathIsMountPoint = "${home}/.pi";
+      wantedBy = [piMount geminiMount "multi-user.target"];
+      after = [piMount geminiMount];
+      unitConfig.ConditionPathIsMountPoint = ["${home}/.pi" "${home}/.gemini"];
+      path = [pkgs.jq];
       serviceConfig = {
         Type = "oneshot";
         User = config.preferences.user.name;
@@ -188,6 +216,24 @@
           [ -e "$t" ] && [ ! -L "$t" ] && mv "$t" "$t.bak-$(date +%s)"
           ln -sfn /etc/pi-agent/$d "$t"
         done
+        # agy has no per-session hooks: add the subagent Stop hook to its
+        # own hooks.json, keeping any others there. It does nothing unless
+        # pi launched that agy (PI_AGY_SENTINEL).
+        mkdir -p ${home}/.gemini/config/rules
+        ln -sfn /etc/pi-agent/agy-ponytail.md ${home}/.gemini/config/rules/ponytail.md
+        [ -s ${agyHooks} ] || echo '{}' > ${agyHooks}
+        jq --arg herdrCmd "bash '/etc/pi-agent/herdr-agy-state.sh' session" \
+          '."pi-subagent" = {Stop: [{type: "command", timeout: 10,
+            command: "${lib.getExe pkgs.python3} /etc/pi-agent/agy-on-stop.py"}]}
+          | ."herdr" = {PreInvocation: [{type: "command", timeout: 10,
+            command: $herdrCmd}]}' \
+          ${agyHooks} > ${agyHooks}.tmp
+        mv ${agyHooks}.tmp ${agyHooks}
+        [ -L ${agyMcp} ] && [ ! -e ${agyMcp} ] && rm -f ${agyMcp}
+        [ -s ${agyMcp} ] || echo '{}' > ${agyMcp}
+        jq '.mcpServers.vm = {command: "mujo-vm-mcp", args: [], disabled: false}' \
+          ${agyMcp} > ${agyMcp}.tmp
+        mv ${agyMcp}.tmp ${agyMcp}
       '';
     };
   };

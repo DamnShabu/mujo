@@ -12,6 +12,7 @@
   perSystem = {system, ...}: {
     checks = lib.optionalAttrs (system == "x86_64-linux") {
       hostMain = self.nixosConfigurations.main.config.system.build.toplevel;
+      hostGeneric = self.nixosConfigurations.generic.config.system.build.toplevel;
     };
   };
 }

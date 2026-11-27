@@ -76,17 +76,20 @@ stub instead, and `boot.loader.systemd-boot.editor = false` removes the command-
 Everything on the Linux side is in the config (`nixos/hosts/main/_boot.nix`), the same on a
 fresh install as on this machine:
 
-- **Keys.** `generate-sb-keys.service` runs `sbctl create-keys` at boot whenever
-  `/var/lib/sbctl/keys` does not exist (persisted by `nixos/security/boot.nix`). Until then
+- **Keys.** Keys live on the encrypted data volume (`/persist/userdata/sbctl`), bind-mounted to
+  `/var/lib/sbctl` only while the data is open (`nixos/security/data-lock.nix`).
+  `generate-sb-keys.service` and `prepare-sb-auto-enroll.service` run from `mujo-data.target`
+  once unlocked (at boot, with the data still locked, they are skipped). Until keys exist,
   lanzaboote installs unsigned (`allowUnsigned` follows `autoGenerateKeys`), so
-  `nixos-install` needs no keys.
+  `nixos-install` needs no keys; once `/boot/loader/keys/auto/db.auth` exists, `lzbt install`
+  refuses to rebuild while the data is locked rather than writing unsigned images.
 - **Enrolment.** `prepare-sb-auto-enroll.service` exports PK/KEK/db as `.auth` files to
   `/boot/loader/keys/auto`, with Microsoft's certificates included (the RX 9060 XT's option ROM
   is Microsoft-signed; without them there is no display), and re-signs everything on the ESP.
   `loader.conf` carries `secure-boot-enroll force`, so systemd-boot enrolls those files by
   itself on the first boot where the firmware is in Setup Mode.
 
-Check the Linux side after the first boot of the new generation:
+Check the Linux side after the first unlock of the new generation:
 
 ```bash
 systemctl status generate-sb-keys prepare-sb-auto-enroll   # both "active (exited)"
@@ -124,18 +127,18 @@ false` and rebuild from a working generation or a NixOS installer chroot.
 
 Secure Boot checks only the stub, kernel and initrd. Everything after that comes from
 `btrfs_vg/root`, which is unencrypted: `/nix/store` (the lock screen, the unlock script,
-`pam_unix`), `/var/lib/sbctl` (the Secure Boot signing keys), `/persist/passwd` (a hash of
-the data volume's password) and `persistence.plain` (niri and foot config that runs at
-login). Anyone with the SSD for a few minutes can read the signing keys, or patch the store
-to capture the password at the next unlock. Encrypting the root closes all of that.
+`pam_unix`), `/persist/passwd` (a hash of the data volume's password) and `persistence.plain`
+(niri and foot config that runs at login). Anyone with the SSD for a few minutes can patch the
+store to capture the password at the next unlock, or take `/persist/passwd` offline to crack
+it. Encrypting the root closes all of that.
 
 The design keeps today's boot: the TPM opens the root in the initrd with no prompt, but only
 for a boot chain verified by our Secure Boot keys (PCR 7). The data volume keeps its own
 password. The switch is `encryptRoot` in `nixos/hosts/main/disko.nix`.
 
-**Before you start.** Back up `/persist` (it holds the Secure Boot keys, Mullvad, flatpaks and
-the system state) to an encrypted external drive. Have a Fedora or Ubuntu live USB: they boot
-with Secure Boot on, because Microsoft's keys stay enrolled. The NixOS ISO does not.
+**Before you start.** Back up `/persist` (it holds Mullvad, flatpaks and the system state) to
+an encrypted external drive. Have a Fedora or Ubuntu live USB: they boot with Secure Boot on,
+because Microsoft's keys stay enrolled. The NixOS ISO does not.
 
 1. **Prepare the generation, but don't use it yet.** Set `encryptRoot = true`, then
    `pkexec nixos-rebuild boot --flake /home/user/nixconf#main`. The current generation stays
@@ -151,11 +154,9 @@ with Secure Boot on, because Microsoft's keys stay enrolled. The NixOS ISO does 
    ```
 3. **Boot the new generation.** It asks for the recovery passphrase (the TPM has no key yet).
 4. **Rotate what was readable until now**, before sealing anything to PCR 7:
-   - **The Secure Boot keys.** Move `/var/lib/sbctl` aside, put the firmware in Setup Mode,
-     rebuild (`autoGenerateKeys` makes new keys), reboot (`autoEnrollKeys` enrolls them), then
-     re-enable enforcement (§2a).
    - **The login/data password**, with `passwd` while the data is open: the old hash sat on
-     plain disk.
+     plain disk (`/persist/passwd`). (The Secure Boot keys in `/var/lib/sbctl` are already on
+     the encrypted data volume.)
 5. **Seal the root to the TPM:**
    ```bash
    sudo systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 /dev/btrfs_vg/root
@@ -177,6 +178,42 @@ live USB (`cryptsetup open` with the recovery passphrase).
 
 ---
 
+## 2c. Store Tamper Check
+
+The alternative to §2b that keeps the root unencrypted (`nixos/security/store-verify.nix`).
+It detects an offline change to the system; it does not stop anyone reading the disk.
+
+**How it works.** Every bootloader install (rebuild), with the data open, hashes each
+bootable generation's closure per store path (file types, modes, symlink targets, contents)
+into `/nix/var/mujo-store/<toplevel>` and signs it with an ed25519 key at
+`/var/lib/sbctl/mujo-store.key`, on the encrypted data volume. The signed initrd carries the
+public key (`nixos/security/store-verify.pub`) and, before anything from the disk runs,
+re-hashes the closure (about 11 GB, a few seconds). Any mismatch, missing manifest or bad
+signature stops the boot on a full-screen warning on tty1 that lists the changed store paths;
+Enter boots anyway. The result is in `/run/mujo-store-verify` (`ok` or `TAMPERED: ...`).
+The warning must come from the initrd: anything later runs from the disk being checked.
+
+**Enable.**
+
+1. Rebuild once (data unlocked). It creates the signing key and prints its path.
+2. `sudo openssl pkey -in /var/lib/sbctl/mujo-store.key -pubout > nixos/security/store-verify.pub`,
+   `git add` it, rebuild again. From then on every boot is checked.
+3. Remove the generations from before step 2 (`nh clean all --keep 1`): their initrds have no
+   check, and the loader's default entry (on the plain ESP) can point at one.
+
+**If the warning appears.** Do not type the password at the lock screen. Shut down and look at
+the disk from a live USB; repairing in place and rebuilding would sign whatever is now on it.
+To rotate the key, delete `/nix/var/mujo-store` and `mujo-store.key`, then repeat the steps above.
+
+**What it does not cover.** Only the booted closure is checked. Outside it stay writable
+offline: `/persist/system` state, `persistence.plain`, the flatpaks (they run after the
+unlock, with the data open) and anything run from outside the closure. The disk stays
+readable, including `/persist/passwd`, an offline-crackable hash of the data password. It all
+rests on Secure Boot being enforced with a firmware password (§2a); without that, the initrd
+can be replaced together with the store. Self-check: `bash nixos/security/store-verify-check.sh`.
+
+---
+
 ## 3. Physical Extraction & "Stolen Drive" Attack Defense
 
 ### Attack Scenario
@@ -188,10 +225,12 @@ An adversary physically removes the Mujo NVMe/SSD drive and connects it to an ex
 |---|---|---|
 | **ESP Partition (`/boot`)** | Public signed kernel, initrd, EFI binaries | **Protected**: No confidential information stored. |
 | **Btrfs `/nix` Subvolume** | Public Nix store packages and derivations | **Protected**: Public binaries only. |
-| **Btrfs `/persist` Subvolume** | System state (`/persist/system`) and `persistence.plain` | **Unprotected**: plain btrfs, readable from the removed SSD. Holds no secrets as long as `mujo-inventory` is clean. |
-| **LUKS2 `data` Volume** | Home: `persistence.data`, `persistence.cache` | **Protected**: LUKS2 with the login password, never opened at boot (`nixos/security/data-lock.nix`). |
-| **Swap Partition** | Ephemeral random-keyed ciphertext | **Protected**: re-keyed at every boot (`randomEncryption` in `nixos/hosts/main/disko.nix`), so pages are unrecoverable after power-off. Hibernation is unavailable as a direct consequence — there is no stable key to resume under. |
+| **Btrfs `/persist` Subvolume** | System state (`/persist/system`), `persistence.plain`, and `/persist/passwd` | **Unprotected**: plain btrfs, readable from the removed SSD. Holds no secrets as long as `mujo-inventory` is clean (`/persist/passwd` holds the yescrypt login hash). |
+| **LUKS2 `data` Volume** | Home: `persistence.data`, `persistence.cache`, `/var/lib/sbctl` (signing keys), and suspend swapfile | **Protected**: LUKS2 with the login password, never opened at boot (`nixos/security/data-lock.nix`); key wiped on suspend (`nixos/security/data-sleep.nix`). |
+| **Swap** | 16 GB partition unused; active swap is zram (RAM) plus `/persist/usercache/swapfile` on `data` during suspend | **Protected**: zram is lost on power-off; the suspend swapfile lives on LUKS2 `data` whose key is wiped on sleep (`nixos/security/data-sleep.nix`). Hibernation is unsupported. |
 | **Root Filesystem (`/`)** | Non-existent (tmpfs in RAM) | **Protected**: Destroyed on power loss. |
+
+While the screen is locked with the data key still in RAM, `mujo-sentry` (`nixos/security/sentry/sentry.nix`) scores suspicious input (typing timing, mouse jigglers, wrong passwords, new input devices) and wipes the key (`mujo-data-sleep.service`) at the threshold, or suspends the machine after 10 minutes idle (`IDLE = 600`), leaving only the lock screen waiting for the password.
 
 ---
 
@@ -203,4 +242,4 @@ An attacker extracts the SSD, replaces or modifies the EFI bootloader or creates
 ### Defense Outcome
 1. **Secure Boot Enforces Signatures**: Firmware rejects the modified EFI executable.
 2. **TPM 2.0 PCR Validation**: Alterations to the partition table or bootloader fail PCR measurements, refusing automatic key release or flagging boot tampering.
-3. **User data is encrypted at rest**: `persistence.data`/`.cache` live on a LUKS2 volume that only the lock screen's password opens. What an unauthorized OS can read is the system: the store, flatpaks, `/persist/system`, and `persistence.plain` (the shell's look and the lock screen's wallpaper copy). The unencrypted store is also the weak point left: someone who can write to the SSD can change the programs that later read the password.
+3. **User data is encrypted at rest**: `persistence.data`/`.cache` live on a LUKS2 volume that only the lock screen's password opens. What an unauthorized OS can read is the system: the store, flatpaks, `/persist/system`, `/persist/passwd`, and `persistence.plain` (the shell's look and the lock screen's wallpaper copy). The unencrypted store is also the weak point left: someone who can write to the SSD can change the programs that later read the password — caught at boot when `nixos/security/store-verify.pub` is set (§2c), while the rest of the plain disk stays uncovered.

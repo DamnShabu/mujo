@@ -47,4 +47,12 @@ else
   skip "Deep sweep not run (set MUJO_DEEP_SCAN=1 to sweep every persistent root)"
 fi
 
+# 3. The initrd checked the store against its signed manifest at this boot
+#    (security/store-verify.nix).
+case $(head -n1 /run/mujo-store-verify 2>/dev/null) in
+  ok) pass "Store closure matched its signed manifest at boot" ;;
+  TAMPERED*) fail "Store tamper check failed at boot: $(cat /run/mujo-store-verify)" ;;
+  *) fail "No store tamper check ran at boot (docs/physical-security.md §2c)" ;;
+esac
+
 report

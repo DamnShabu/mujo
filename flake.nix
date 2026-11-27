@@ -2,7 +2,7 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 
-    # Fast-moving packages (claude-code, pi-coding-agent); bump alone with
+    # Fast-moving packages (pi-coding-agent); bump alone with
     # `nix flake lock --update-input unstable`.
     unstable.url = "github:nixos/nixpkgs/nixos-unstable";
 

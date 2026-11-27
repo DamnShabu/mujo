@@ -44,7 +44,12 @@ in {
           echo "lanzaboote: no signing keys at ${config.boot.lanzaboote.pkiBundle}: unlock the data first (they are on it), then rebuild" >&2
           exit 1
         fi
-        exec ${lib.getExe lzbt} "$@"
+        ${lib.getExe lzbt} "$@"
+        # The store's tamper check (security/store-verify.nix) needs a signed
+        # manifest for every generation just installed.
+        if [ "''${1:-}" = install ]; then
+          ${lib.getExe config.system.build.mujoStoreSign} "$@"
+        fi
       '';
     };
 
@@ -146,18 +151,7 @@ in {
 
     supportedFilesystems.ntfs = true;
 
-    kernelParams = ["quiet" "video=DP-1:1920x1080@165" "video=HDMI-A-1:1920x1080@60"];
-    # v4l2loopback used to be listed here too, left over from OBS's virtual
-    # camera. Nothing put its module package in boot.extraModulePackages, so
-    # systemd-modules-load failed on it every boot and the system came up
-    # "degraded". If a virtual camera is ever needed again, use
-    # programs.obs-studio.enableVirtualCamera, which ships the module with it.
-    # nct6775: the board's Super-I/O (NCT6798D) fans and sensors. It has no
-    # modalias, so nothing autoloads it; without it CoolerControl sees no
-    # motherboard fans. This board isn't in the driver's ASUS WMI list, so it
-    # uses direct port I/O: if `journalctl -k` shows an ACPI resource conflict,
-    # it needs acpi_enforce_resources=lax.
-    kernelModules = ["coretemp" "cpuid" "nct6775"];
+    kernelParams = ["quiet"];
 
     # No menu: boot the default at once (~1s per boot). Hold Space during boot,
     # or `systemctl reboot --boot-loader-menu=10`, to pick another generation.
@@ -178,7 +172,8 @@ in {
       # Single-page cluster for compressed ZRAM swap
       "vm.page-cluster" = 0;
 
-      # zram is the first swap (disk swap is overflow only): swapping to
+      # zram is the only swap while running (data-sleep.nix's swapfile is
+      # for suspend): swapping to
       # compressed RAM is cheaper than dropping page cache (ArchWiki zram).
       "vm.swappiness" = 150;
     };

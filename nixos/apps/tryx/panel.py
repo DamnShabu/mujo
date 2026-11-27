@@ -250,7 +250,7 @@ def _adb_serial():
 _adb_restarted = [0.0]
 
 
-def adb(*args, check=True, text=True):
+def adb(*args, check=True, text=True, timeout=30):
     sn = _adb_serial()
     if sn is None and time.monotonic() - _adb_restarted[0] > 30:
         # After a suspend the cooler's USB reset leaves the adb server without it;
@@ -261,7 +261,8 @@ def adb(*args, check=True, text=True):
         sn = _adb_serial()
     if sn is None:
         raise OSError("cooler not visible to adb")
-    return subprocess.run(["adb", "-s", sn, *args], capture_output=True, text=text, check=check).stdout
+    # A timeout: after a USB reset adb can hang forever, freezing the fan sync.
+    return subprocess.run(["adb", "-s", sn, *args], capture_output=True, text=text, check=check, timeout=timeout).stdout
 
 
 def screen_colors(raw, n=ZONES):
@@ -400,7 +401,7 @@ def upload(path):
     src = Path(path)
     if src.suffix.lower() in IMAGE_EXT:
         name = src.stem.replace(" ", "_") + src.suffix.lower()
-        adb("push", str(src), MEDIA_DIR + name)
+        adb("push", str(src), MEDIA_DIR + name, timeout=None)
         return name
     name = src.stem.replace(" ", "_") + ".mp4"
     # On disk, not the RAM-backed runtime dir: the chained file is up to 1 GB.
@@ -415,7 +416,7 @@ def upload(path):
                         "-vf", "scale=2240:1080:force_original_aspect_ratio=increase,crop=2240:1080",
                         str(out)], check=True, capture_output=True)
         loop_file(out, looped)
-        adb("push", str(looped), MEDIA_DIR + name)
+        adb("push", str(looped), MEDIA_DIR + name, timeout=None)
     finally:
         out.unlink(missing_ok=True)
         looped.unlink(missing_ok=True)

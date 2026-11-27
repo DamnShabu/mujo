@@ -14,7 +14,7 @@ rm -f "$dir/qmp" "$dir/serial"
 vm=$(nix build --impure --no-link --print-out-paths --expr "
   let f = builtins.getFlake \"$repo\";
   in (f.nixosConfigurations.main.extendModules {
-       modules = [ $repo/tests/vm/disko-vm.nix $repo/tests/vm/gui-vm.nix ];
+       modules = [ $repo/tests/vm/disko-vm.nix $repo/tests/vm/gui-vm.nix ${MUJO_VM_MODULES:-} ];
      }).config.system.build.vmWithDisko
 ")
 cd "$dir"
@@ -22,4 +22,5 @@ cd "$dir"
 # the VNC socket is what makes screendump work.
 export QEMU_OPTS="-vga none -device virtio-vga-gl -display egl-headless,gl=on -vnc unix:$dir/vnc
   -qmp unix:$dir/qmp,server,nowait -serial unix:$dir/serial,server,nowait"
+unset MUJO_VM_PW MUJO_VM_PWHASH
 exec "$vm/bin/disko-vm"

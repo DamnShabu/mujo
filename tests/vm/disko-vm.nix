@@ -58,6 +58,10 @@ in {
     # nixos/core/impermanence.nix) never has.
     virtualisation.fileSystems."/persist".neededForBoot = lib.mkForce true;
     virtualisation.cores = 4;
+    # The image is installed here, never signed by the host's store key:
+    # the boot-time store check (security/store-verify.nix) would stop every
+    # boot on its warning.
+    boot.initrd.systemd.services.mujo-store-verify.enable = lib.mkForce false;
     virtualisation.qemu.options = ["-cpu host"];
 
     # The host reads its login hash from /persist/passwd, which a freshly
@@ -69,7 +73,11 @@ in {
       hashedPasswordFile = lib.mkForce null;
       password = lib.mkForce "secretsecret";
     };
-    services.getty.autologinUser = lib.mkForce "root";
+    # Autologin everywhere made Ctrl+Alt+F2 a root shell at the VM's keyboard.
+    systemd.services."serial-getty@ttyS0".serviceConfig.ExecStart = [
+      ""
+      "${lib.getExe' pkgs.util-linux "agetty"} --login-program ${config.services.getty.loginProgram} --issue-file /etc/issue:/etc/issue.d:/run/issue:/run/issue.d --autologin root %I --keep-baud $TERM"
+    ];
 
     systemd.services.mujo-acceptance = {
       description = "Mujo security acceptance suite";

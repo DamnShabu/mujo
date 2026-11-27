@@ -1,0 +1,21 @@
+--- a/shell/src/lock.rs	2026-11-27 15:57:06.325623729 +0100
++++ b/shell/src/lock.rs	2026-11-27 15:57:06.344790448 +0100
+@@ -144,6 +144,7 @@
+             self.sync_titles();
+             self.sync_dock();
+         } else {
++            eprintln!("mujo: lock check failed, mods {:?}", self.mods);
+             self.st.lock_fails += 1;
+             self.st.lock_field.wipe();
+             self.st.lock_shake = Some(Instant::now());
+--- a/shell/src/wayland.rs	2026-11-27 15:57:06.318441548 +0100
++++ b/shell/src/wayland.rs	2026-11-27 15:57:06.344744794 +0100
+@@ -161,6 +161,8 @@
+ impl KeyboardHandler for App {
+     fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, surface: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {
+         self.kb_surf = self.surf_of(surface);
++        // mujo: reset stale modifier state on focus enter; wl_keyboard sends fresh modifiers right after
++        self.mods = Modifiers::default();
+     }
+     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, surface: &wl_surface::WlSurface, _: u32) {
+         let sid = self.surf_of(surface);

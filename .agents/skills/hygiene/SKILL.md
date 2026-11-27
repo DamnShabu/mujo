@@ -18,7 +18,7 @@ Read `AGENTS.md` first. Its CORE CONSTRAINTS apply unchanged.
 
 1. **Never apply.** No `nh os switch`, no `nixos-rebuild`. Verify by evaluation.
 2. **Never touch credentials** (`/persist/passwd`, `hashedPasswordFile`,
-   `secrets/`, `/persist/secure`) or boot-risk switches (`secureBoot`,
+   `secrets/`, `/var/lib/sbctl`) or boot-risk switches (`secureBoot`,
    `dmaProtection`, kernel params, initrd).
 3. **`git add` new files before any `nix` command.**
 4. **No behaviour change.** A hygiene fix must leave the built system
@@ -51,7 +51,7 @@ leave those hunks unstaged.
 | Hardcoded `/home/<name>` | `config.preferences.user.home`. |
 | Hex colour literal | `self.theme.base0X` if it is themed chrome; leave and note if it is content (e.g. an upstream logo). |
 | Shell script without `set -u`/pipefail | Add `set -euo pipefail` (or `-uo` for a test driver that must keep going), then re-read for anything that relied on lax mode (`grep` with no match, unset vars). |
-| Debt marker | `ponytail:` marks an *accepted* trade-off with its reason — check the reason still holds (e.g. the nixpkgs version it waits on); drop it once it doesn't. `TODO`/`FIXME`/`HACK`: fix if trivial (<10 lines), delete if obsolete, else list it. Markers inside vendored `.patch` files are upstream's — ignore. Never invent an issue number. |
+| Debt marker | `ponytail:` marks an *accepted* trade-off with its reason — check the reason still holds (e.g. the nixpkgs version it waits on); drop it once it doesn't. `TODO`/`FIXME`/`XXX`/`HACK`: fix if trivial (<10 lines), delete if obsolete, else list it. Markers inside vendored `.patch` files are upstream's — ignore. Never invent an issue number. |
 | Commented-out Nix block | Delete. |
 
 The scanner is heuristic: every finding is a lead, not a verdict. Confirm before
@@ -77,6 +77,9 @@ nix fmt
 nix shell nixpkgs#shellcheck -c shellcheck -S warning $(git ls-files '*.sh')
 python3 nixos/apps/tryx/check.py
 python3 nixos/desktop/welcome/check.py
+python3 nixos/apps/pi-agy-on-stop-check.py
+python3 nixos/security/sentry/check.py
+bash nixos/security/store-verify-check.sh
 git add -A -- <files you touched>
 nix flake check
 bash .agents/skills/hygiene/scan.sh   # re-run; remaining findings must all be in the report

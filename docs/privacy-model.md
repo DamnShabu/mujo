@@ -60,7 +60,7 @@ has no per-network stable MAC policy, so the wired NIC uses its factory address.
 | DHCP hostname (*NM*) | `ipv4/ipv6.dhcp-send-hostname = false` | Same as the networkd row |
 | Connectivity check (*NM*) | `[connectivity] enabled=false` | NetworkManager stops fetching a probe URL after each network change |
 | LLMNR / mDNS | `LLMNR=no`, `MulticastDNS=no` | The host no longer broadcasts or answers name queries on untrusted networks |
-| IPv6 | `tempAddresses = "default"`, `addr_gen_mode = 2` | Temporary addresses preferred; interface identifiers are not MAC-derived |
+| IPv6 | `tempAddresses = "default"`, `addr_gen_mode = 2` (and `IPv6PrivacyExtensions = "yes"`, `stable-privacy`, `Token = "prefixstable"` in networkd) | Temporary addresses preferred; interface identifiers are not MAC-derived |
 
 ### Deliberate choices
 
@@ -79,10 +79,9 @@ has no per-network stable MAC policy, so the wired NIC uses its factory address.
 - **Telemetry blocking (§1, §2.1).** Nothing in this repo sets an analytics
   opt-out, and there is no package-manager analytics to opt out of — Nix does
   not report usage. The claim is not merely unimplemented, it points the wrong
-  way: the coding agents this configuration installs (`nixos/apps/pi.nix`,
-  `nixos/apps/claude-code.nix`) send prompts and code to their model vendors,
-  Claude Code reports usage as well, and the repo suppresses neither. Treat agent
-  use as attributable.
+  way: the coding agent this configuration installs (`nixos/apps/pi.nix`) sends
+  prompts and code to its model vendors, and the repo does not suppress it.
+  Treat agent use as attributable.
 
 - **Browser privacy tiers (§2.2).** Brave Origin (`nixos/apps/brave-origin.nix`) is the only
   browser; it runs unsandboxed and its profile is not declaratively managed. The

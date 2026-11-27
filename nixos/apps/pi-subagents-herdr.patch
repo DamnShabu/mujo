@@ -64,7 +64,7 @@
 +}
 +
 +function herdrJson(args: string[]): any {
-+  const out = execFileSync("herdr", args, { encoding: "utf8" });
++  const out = execFileSync("herdr", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 +  return JSON.parse(out).result;
 +}
 +
@@ -152,7 +152,7 @@
   */
  export function readScreen(surface: string, lines = 50): string {
 +  if (isHerdrSurface(surface)) {
-+    return execFileSync("herdr", herdrRead(surface, lines), { encoding: "utf8" });
++    return execFileSync("herdr", herdrRead(surface, lines), { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 +  }
    requireTmux();
    return execFileSync(

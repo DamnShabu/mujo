@@ -1,0 +1,312 @@
+diff -ruN /tmp/isub-orig/pi-extension/subagents/index.ts /tmp/isub-edit/pi-extension/subagents/index.ts
+--- a/pi-extension/subagents/index.ts	2026-11-27 19:37:10.482997459 +0100
++++ b/pi-extension/subagents/index.ts	2026-11-27 19:39:58.742597533 +0100
+@@ -24,6 +24,9 @@
+   closeSurface,
+   shellEscape,
+   readScreen,
++  isHerdrSurface,
++  getHerdrAgentStatus,
++  sendAgentPrompt,
+ } from "./tmux.ts";
+ 
+ import {
+@@ -106,6 +109,12 @@
+     }),
+   ),
+   model: Type.Optional(Type.String({ description: "Model override (overrides agent default)" })),
++  thinking: Type.Optional(
++    Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")], {
++      description:
++        "defaults to the agent's (low); use medium for complex tasks, raise after repeated failures",
++    }),
++  ),
+   cwd: Type.Optional(
+     Type.String({
+       description:
+@@ -618,6 +627,11 @@
+   abortController?: AbortController;
+   cli?: string;
+   sentinelFile?: string;
++  agyStatus?: string;
++  agyLastPolledAt?: number;
++  agySteeredAt?: number;
++  agyIdleSince?: number;
++  agyIdleAlerted?: boolean;
+   statusState: SubagentStatusState;
+   /**
+    * When true, status transitions (stalled/recovered) do not wake the parent
+@@ -730,13 +744,21 @@
+     const elapsed = formatElapsedMMSS(agent.startTime);
+     const agentTag = agent.agent ? ` (${agent.agent})` : "";
+     const snapshot = classifyStatus(agent.statusState, Date.now());
+-    const icon = widgetIcon(snapshot.kind);
++    const agyKind =
++      agent.agyStatus === "blocked"
++        ? "stalled"
++        : agent.agyStatus === "idle"
++          ? "waiting"
++          : snapshot.kind;
++    const icon = widgetIcon(agent.cli === "agy" ? agyKind : snapshot.kind);
+     const left = ` ${icon} ${elapsed}  ${agent.name}${agentTag} `;
+-    const right = statusConfig.enabled
+-      ? formatWidgetRightLabel(snapshot)
+-      : agent.cli === "claude"
+-        ? " running… "
+-        : " starting… ";
++    const right = agent.cli === "agy"
++      ? ` ${agent.agyStatus ?? "running…"} `
++      : statusConfig.enabled
++        ? formatWidgetRightLabel(snapshot)
++        : agent.cli
++          ? " running… "
++          : " starting… ";
+ 
+     lines.push(borderLine(left, right, width));
+   }
+@@ -903,6 +925,24 @@
+ 
+ function observeRunningSubagent(running: RunningSubagent, observedAt = Date.now()) {
+   if (running.cli === "claude") return;
++  if (running.cli === "agy") {
++    if (!isHerdrSurface(running.surface)) return;
++    if (running.agyLastPolledAt != null && observedAt - running.agyLastPolledAt < 900) return;
++    running.agyLastPolledAt = observedAt;
++    const status = getHerdrAgentStatus(running.surface);
++    if (status === null) return;
++    running.agyStatus = status;
++    const graceOrigin = Math.max(running.startTime, running.agySteeredAt ?? 0);
++    if (status === "working") {
++      running.agyIdleSince = undefined;
++      running.agyIdleAlerted = false;
++    } else if ((status === "idle" || status === "blocked") && observedAt - graceOrigin >= 30_000) {
++      running.agyIdleSince ??= observedAt;
++    } else {
++      running.agyIdleSince = undefined;
++    }
++    return;
++  }
+ 
+   const activityFile = running.activityFile;
+   const read: ActivityReadResult = activityFile
+@@ -994,14 +1034,32 @@
+  * collapsed to spaces because each newline submits a turn in the child's TUI
+  * editor; a multi-line message would otherwise fire as several partial turns.
+  */
++function incrementSteersFile(sentinelFile: string): void {
++  const steersFile = `${sentinelFile}.steers`;
++  let count = 0;
++  try {
++    const n = Number.parseInt(readFileSync(steersFile, "utf8").trim(), 10);
++    if (Number.isFinite(n) && n > 0) count = n;
++  } catch {}
++  writeFileSync(steersFile, String(count + 1), "utf8");
++}
++
+ function steerSubagent(
+   running: RunningSubagent,
+   message: string,
+   send: (surface: string, command: string) => void = sendCommand,
+ ): { ok: true } | { error: string } {
+   const flattened = message.replace(/\s*\n\s*/g, " ").trim();
++  const useHerdrPrompt = running.cli === "agy" && isHerdrSurface(running.surface) && send === sendCommand;
+   try {
+-    send(running.surface, flattened);
++    if (running.cli === "agy" && running.sentinelFile) {
++      incrementSteersFile(running.sentinelFile);
++    }
++    if (useHerdrPrompt) {
++      sendAgentPrompt(running.surface, flattened, 15_000);
++    } else {
++      send(running.surface, flattened);
++    }
+     return { ok: true };
+   } catch (error: any) {
+     return {
+@@ -1043,6 +1101,11 @@
+   }
+ 
+   running.statusState = forceStatusAfterInterrupt(running.statusState, now);
++  if (running.cli === "agy") {
++    running.agySteeredAt = Date.now();
++    running.agyIdleSince = undefined;
++    running.agyIdleAlerted = false;
++  }
+   updateWidget();
+ 
+   return {
+@@ -1074,13 +1137,43 @@
+     let shouldRefreshWidget = false;
+ 
+     for (const running of runningSubagents.values()) {
++      const prevAgyStatus = running.agyStatus;
+       observeRunningSubagent(running, now);
++      if (running.agyStatus !== prevAgyStatus) shouldRefreshWidget = true;
+       const { nextState, snapshot, transition } = advanceStatusState(running.statusState, now);
+       if (nextState.currentKind !== running.statusState.currentKind) {
+         shouldRefreshWidget = true;
+       }
+       running.statusState = nextState;
+ 
++      if (
++        running.cli === "agy" &&
++        !running.interactive &&
++        !running.agyIdleAlerted &&
++        running.agyIdleSince != null &&
++        now - running.agyIdleSince >= 10_000 &&
++        (running.agyStatus === "idle" || running.agyStatus === "blocked") &&
++        (!running.sentinelFile || !existsSync(running.sentinelFile))
++      ) {
++        running.agyIdleAlerted = true;
++        let screen = "";
++        try {
++          screen = readScreen(running.surface, 25).trimEnd();
++        } catch {}
++        const header = `agy subagent "${running.name}" is ${running.agyStatus} without a result.`;
++        pi.sendMessage(
++          {
++            customType: "subagent_status",
++            content:
++              `${header} Last screen lines:\n${screen || "(screen unavailable)"}\n\n` +
++              `Steer it with subagent_message({ name: "${running.name}", message: "…" }).`,
++            display: true,
++            details: { lines: [header], overflow: 0 },
++          },
++          { triggerTurn: true, deliverAs: "steer" },
++        );
++      }
++
+       // Interactive subagents (long-running, user-driven) intentionally don't
+       // wake the parent session on stalled/recovered transitions — the user is
+       // working in the subagent's pane, and a steer message here would burn an
+@@ -1175,7 +1268,7 @@
+   const effectiveModel = params.model ?? agentDefs?.model;
+   const effectiveTools = agentDefs?.tools;
+   const effectiveSkills = agentDefs?.skills;
+-  const effectiveThinking = agentDefs?.thinking;
++  const effectiveThinking = params.thinking ?? agentDefs?.thinking;
+   const effectiveInteractive = resolveEffectiveInteractive(params, agentDefs);
+ 
+   const sessionFile = ctx.sessionManager.getSessionFile();
+@@ -1241,6 +1334,46 @@
+   const fullTask = inheritsConversationContext
+     ? params.task
+     : `${roleBlock}\n\n${modeHint}\n\n${params.task}\n\n${summaryInstruction}`;
++  // ── Antigravity CLI path ──
++  // agy runs interactively in the pane, so you can watch and steer it. Its
++  // Stop hook (pi-agy-on-stop.py, registered by pi.nix) writes the final reply
++  // to the sentinel while the run is autonomous; the shared external-CLI
++  // watcher returns that as the result and closes the pane.
++  // agy has no system-prompt flag, so the agent body leads the prompt
++  // (ponytail comes from agy's own global rules, set up by pi.nix).
++  if (agentDefs?.cli === "agy") {
++    const sentinelFile = `/tmp/pi-agy-${id}-done`;
++    const prompt = [agentDefs.body, modeHint, params.task, summaryInstruction]
++      .filter(Boolean)
++      .join("\n\n");
++    const args = [`PI_AGY_SENTINEL=${shellEscape(sentinelFile)}`, "agy", "-i", shellEscape(prompt), "--dangerously-skip-permissions"];
++    // Trust the cwd for this session only, as -p did; -i would stop at agy's trust prompt.
++    const trust = JSON.stringify({ trustedWorkspaces: [effectiveCwd ?? process.cwd()] });
++    args.push("--settings", shellEscape(trust));
++    if (effectiveModel) args.push("--model", shellEscape(effectiveModel));
++    if (effectiveThinking) args.push("--effort", shellEscape(effectiveThinking));
++    const cdPrefix = effectiveCwd ? `cd ${shellEscape(effectiveCwd)} && ` : "";
++    const command = `${cdPrefix}${args.join(" ")}; echo "__SUBAGENT_DONE_$?__"`;
++    const launchScriptFile = join(artifactDir, "subagent-scripts", `agy-${id}.sh`);
++    sendLongCommand(surface, command, { scriptPath: launchScriptFile });
++    const running: RunningSubagent = {
++      id,
++      name: params.name,
++      task: params.task,
++      agent: params.agent,
++      surface,
++      startTime,
++      sessionFile: subagentSessionFile,
++      launchScriptFile,
++      cli: "agy",
++      sentinelFile,
++      interactive: effectiveInteractive,
++      statusState: createStatusState({ source: "claude", startTimeMs: startTime }),
++    };
++    runningSubagents.set(id, running);
++    return running;
++  }
++
+   // ── Claude Code CLI path ──
+   if (agentDefs?.cli === "claude") {
+     const sentinelFile = `/tmp/pi-claude-${id}-done`;
+@@ -1538,8 +1671,8 @@
+ 
+     const elapsed = Math.floor((Date.now() - startTime) / 1000);
+ 
+-    if (running.cli === "claude") {
+-      // Claude Code result extraction
++    if (running.cli) {
++      // External CLI (Claude Code, agy) result extraction
+       let summary = "";
+ 
+       if (running.sentinelFile) {
+@@ -1566,6 +1699,7 @@
+         sessionId = copyClaudeSession(running.sentinelFile);
+         try { unlinkSync(running.sentinelFile); } catch {}
+         try { unlinkSync(running.sentinelFile + ".transcript"); } catch {}
++        try { unlinkSync(running.sentinelFile + ".steers"); } catch {}
+       }
+ 
+       closeSurface(surface);
+diff -ruN /tmp/isub-orig/pi-extension/subagents/tmux.ts /tmp/isub-edit/pi-extension/subagents/tmux.ts
+--- a/pi-extension/subagents/tmux.ts	2026-11-27 19:37:10.475101797 +0100
++++ b/pi-extension/subagents/tmux.ts	2026-11-27 19:39:44.279665033 +0100
+@@ -69,7 +69,7 @@
+ // existing surface dispatch on that shape, so a pane is always driven by the
+ // multiplexer that made it.
+ 
+-function isHerdrSurface(surface: string): boolean {
++export function isHerdrSurface(surface: string): boolean {
+   return !surface.startsWith("%");
+ }
+ 
+@@ -78,6 +78,43 @@
+   return JSON.parse(out).result;
+ }
+ 
++export function getHerdrAgentStatus(surface: string): string | null {
++  if (!isHerdrSurface(surface)) return null;
++  try {
++    const status = herdrJson(["agent", "get", surface])?.agent?.agent_status;
++    return typeof status === "string" ? status : null;
++  } catch {
++    return null;
++  }
++}
++
++function extractHerdrError(raw: unknown): string | null {
++  if (typeof raw !== "string" || !raw.trim()) return null;
++  try {
++    const err = JSON.parse(raw)?.error;
++    if (!err) return null;
++    return err.code ? `${err.code}: ${err.message ?? "failed"}` : (err.message ?? "herdr agent prompt failed");
++  } catch {
++    return null;
++  }
++}
++
++export function sendAgentPrompt(surface: string, text: string, timeoutMs = 15_000): void {
++  try {
++    const out = execFileSync(
++      "herdr",
++      ["agent", "prompt", surface, text, "--wait", "--until", "working", "--timeout", String(timeoutMs)],
++      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
++    );
++    const errMsg = extractHerdrError(out);
++    if (errMsg) throw new Error(errMsg);
++  } catch (err: any) {
++    const errMsg = extractHerdrError(err?.stderr) ?? extractHerdrError(err?.stdout);
++    if (errMsg) throw new Error(errMsg);
++    throw err;
++  }
++}
++
+ /** Subagent panes this process created, for choosing where to split next. */
+ const herdrSurfaces = new Set<string>();
+ 

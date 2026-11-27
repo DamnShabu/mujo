@@ -13,6 +13,8 @@
     lib,
     ...
   }: let
+    user = config.preferences.user.name;
+    uid = toString config.users.users.${user}.uid;
     shell = "${config.programs.yami.package}/bin/yami-shell";
 
     # A yami recolouring template (its docs/CONFIG.md, «templates»): the
@@ -71,7 +73,9 @@
           # the fork (it looked only for yami-niri.sh's ~/.local/bin link, so
           # it never wrote allow-tearing), and GameMode gets the game's pid,
           # not xwayland-satellite's (niri reports that one for X11 windows).
-          patches = [./yami-data-unlock.patch ./yami-dock-foot.patch ./yami-games-nix.patch];
+          # yami-lock-mods.patch: reset stale modifiers on keyboard enter and
+          # log modifier state when lock-screen PAM/unlock check fails.
+          patches = [./yami-data-unlock.patch ./yami-dock-foot.patch ./yami-games-nix.patch ./yami-lock-mods.patch];
         };
         modules =
           lib.getAttrs ["yami-files" "yami-view" "yami-play" "yami-shot"] inputs.yami.inputs
@@ -179,6 +183,22 @@
         ${pkgs.systemd}/bin/systemctl --user restart yami-shell.service || true
       fi
     '';
+
+    # yami keeps stale input state across a wake; a fresh process starts clean.
+    systemd.services.mujo-yami-wake = {
+      description = "restart yami shell after wake while locked";
+      wantedBy = ["suspend.target"];
+      after = ["suspend.target"];
+      environment.XDG_RUNTIME_DIR = "/run/user/${uid}";
+      serviceConfig = {
+        Type = "oneshot";
+        User = user;
+      };
+      script = ''
+        [ -e /run/user/${uid}/yami-locked ] || exit 0
+        ${shell} msg restart || ${pkgs.systemd}/bin/systemctl --user restart yami-shell.service || true
+      '';
+    };
 
     # The shell is the polkit agent; only one agent can register.
     security.soteria.enable = lib.mkForce false;
