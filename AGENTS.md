@@ -24,6 +24,7 @@ nix flake show                                                 # inspect outputs
 bash tests/run-all-tests.sh                                    # security acceptance tests (checks the RUNNING system)
 bash tests/hardware/test-gpu.sh                                # GPU on the running system: driver, firmware, ReBAR, hangs/resets this boot
 bash tests/vm/run.sh                                           # boot the host config as a real installed system in a throwaway VM
+bash tests/vm/install.sh                                       # e2e installer VM test (UEFI; prefix BIOS=1 for legacy BIOS)
 sudo nix --extra-experimental-features 'nix-command flakes' run github:DamnShabu/mujo#install # TUI installer for generic x86_64 UEFI
 ```
 
