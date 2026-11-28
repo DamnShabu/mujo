@@ -6,6 +6,9 @@
   }: {
     nix.settings = {
       experimental-features = ["nix-command" "flakes"];
+      # This repo's own builds (yami, niri, pi, …), pushed from the main host.
+      extra-substituters = ["https://mujo-cache.cachix.org"];
+      extra-trusted-public-keys = ["mujo-cache.cachix.org-1:pvCCwbg/5/Q9rk21HuDABa+X+jApd/4Rm47f74MJvhs="];
       # auto-optimise-store is set from the Settings JSON in
       # nixos/core/system-preferences.nix (off). Setting it here as well
       # silently overrode that toggle.
@@ -14,6 +17,8 @@
     };
 
     nix.optimise.automatic = true;
+    # cachix's push token (for mujo-cache), on the encrypted data volume.
+    persistence.data.directories = [".config/cachix"];
 
     programs.direnv = {
       enable = true;

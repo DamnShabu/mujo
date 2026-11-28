@@ -25,7 +25,8 @@ bash tests/run-all-tests.sh                                    # security accept
 bash tests/hardware/test-gpu.sh                                # GPU on the running system: driver, firmware, ReBAR, hangs/resets this boot
 bash tests/vm/run.sh                                           # boot the host config as a real installed system in a throwaway VM
 bash tests/vm/install.sh                                       # e2e installer VM test (UEFI; prefix BIOS=1 for legacy BIOS)
-sudo nix --extra-experimental-features 'nix-command flakes' run github:DamnShabu/mujo#install # TUI installer for generic x86_64 UEFI
+sudo nix --extra-experimental-features 'nix-command flakes' run --accept-flake-config github:DamnShabu/mujo#install # TUI installer for generic x86_64 UEFI
+nix run .#cache-push                                           # build & push generic + install closures to mujo-cache
 ```
 
 ## SELF-CHECKS
@@ -43,6 +44,7 @@ python3 nixos/apps/pi-agy-on-stop-check.py       # agy subagent Stop hook (resul
 nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [p.mcp p.vncdotool p.service-identity])' -c python3 nixos/apps/vm-mcp/check.py # vm-mcp server helpers
 python3 nixos/security/sentry/check.py           # mujo-sentry input-anomaly scoring
 bash nixos/security/store-verify-check.sh        # store tamper check: sign, verify, tampered copies (~30 s)
+bash nixos/services/mujo-mc.sh --self-test       # mujo-mc server.properties / user_jvm_args.txt / RCON helpers
 ```
 
 ## CORE CONSTRAINTS
@@ -58,7 +60,7 @@ bash nixos/security/store-verify-check.sh        # store tamper check: sign, ver
 - **Persist state explicitly.** `/` is tmpfs, gone on every boot; only `/persist` survives. Each module declares its own `persistence.data.directories`, `persistence.cache.directories`, `persistence.directories`, or `persistence.files` entries.
 - **Read colors from `self.theme.base00..base0F`** (`modules/flake/theme.nix`) in Nix for anything that is themed chrome.
 - **Home config is hjem** (`hjem.users."${user}".files/...`), not home-manager.
-- **Check `modules/flake/perSystem.nix` before assuming a package is upstream** — `cubi` and `monocraft-nerd` are built there.
+- **Check `modules/flake/perSystem.nix` before assuming a package is upstream** — `monocraft-nerd` is built there.
 - **`hostMain = hostCommon + main-only hardware`** (`nixos/hosts/main/configuration.nix`); new machine-specific settings go in `nixos/hosts/main/_main-hardware.nix`.
 
 ## LAYOUT

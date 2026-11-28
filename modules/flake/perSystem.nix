@@ -27,26 +27,6 @@
 
       packages.pi-coding-agent = unstable.pi-coding-agent;
 
-      # Cubi (CalaKuad1/Minecraft-Local-Server-GUI): desktop GUI that installs
-      # and runs local Java servers (vanilla, Paper, Fabric, Forge, NeoForge).
-      packages.cubi = let
-        pname = "cubi";
-        version = "2.0.2";
-        src = pkgs.fetchurl {
-          url = "https://github.com/CalaKuad1/Minecraft-Local-Server-GUI/releases/download/v${version}/Cubi-${version}.AppImage";
-          hash = "sha256-9w4wjIvmt9s1Tv8TMM5AEJqYS+j3Yw4rthbRfU/zd34=";
-        };
-        contents = pkgs.appimageTools.extract {inherit pname version src;};
-      in
-        pkgs.appimageTools.wrapType2 {
-          inherit pname version src;
-          extraInstallCommands = ''
-            install -Dm444 ${contents}/*.desktop -t $out/share/applications
-            substituteInPlace $out/share/applications/*.desktop --replace-fail 'Exec=AppRun' 'Exec=cubi'
-            install -Dm444 ${contents}/minecraft-server-gui.png -t $out/share/icons/hicolor/512x512/apps
-          '';
-        };
-
       # git 2.56.0 runs code from a hostile repo cloned with
       # --recurse-submodules (CVE-2026-111760) and overflows in merge
       # (CVE-2026-105437). Only the git on PATH: an overlay would rebuild
@@ -76,9 +56,9 @@
       packages.install = pkgs.writeShellApplication {
         name = "mujo-install";
         runtimeInputs = with pkgs; [
-          gum
           inputs.disko.packages.${system}.disko
           nixos-install-tools
+          jq
           mkpasswd
           git
           util-linux
@@ -90,10 +70,40 @@
           sbctl
           openssl
           curl
+          kbd
         ];
-        runtimeEnv.MUJO_FLAKE = "${self}";
+        runtimeEnv = {
+          MUJO_FLAKE = "${self}";
+          MUJO_CONSOLE_FONT = "${pkgs.terminus_font}/share/consolefonts/ter-v16b.psf.gz";
+          MUJO_BG = self.theme.base00;
+          MUJO_MUTED = self.theme.base03;
+          MUJO_DIM = self.theme.base04;
+          MUJO_FG = self.theme.base05;
+          MUJO_RED = self.theme.base08;
+          MUJO_YELLOW = self.theme.base0A;
+          MUJO_GREEN = self.theme.base0B;
+          MUJO_CYAN = self.theme.base0C;
+          MUJO_ACCENT = self.theme.base0D;
+        };
         meta.mainProgram = "mujo-install";
         text = builtins.readFile ../../nixos/hosts/generic/install.sh;
+      };
+
+      apps = pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+        cache-push = {
+          type = "app";
+          program = pkgs.lib.getExe (pkgs.writeShellApplication {
+            name = "mujo-cache-push";
+            runtimeInputs = [pkgs.cachix];
+            text = ''
+              flake="''${1:-.}"
+              nix build --no-link --print-out-paths \
+                "$flake#nixosConfigurations.generic.config.system.build.toplevel" \
+                "$flake#packages.x86_64-linux.install" |
+                cachix push mujo-cache
+            '';
+          });
+        };
       };
     };
   };

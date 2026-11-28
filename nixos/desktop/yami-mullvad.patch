@@ -1,0 +1,1284 @@
+diff --git c/shell/src/mullvad.rs i/shell/src/mullvad.rs
+new file mode 100644
+index 0000000..d9a50b6
+--- /dev/null
++++ i/shell/src/mullvad.rs
+@@ -0,0 +1,899 @@
++// Native Mullvad VPN bar module and popup: streams live tunnel state from `mullvad status listen`,
++// queries `mullvad status --json` and `mullvad lockdown-mode get` on updates, fetches account info
++// (`mullvad account get`) on popup open, and switches relays via `mullvad relay set`.
++
++use crate::app::{App, Msg, State};
++use crate::font::{PX, PX24};
++use crate::gfx::{BoxStyle, C, R};
++use crate::theme::{Theme, WHITE};
++use crate::ui::{Act, Cur, Tone, Ui};
++use calloop::channel::Sender;
++use std::cell::Cell;
++use std::collections::HashSet;
++use std::io::{BufRead, BufReader};
++use std::process::{Command, Stdio};
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
++use std::sync::Arc;
++
++pub const POPUP_W: i32 = 380;
++const PICK_H: i32 = 424;
++const PICK_ROW_H: i32 = 28;
++pub const PICK_VIS: usize = 11;
++
++#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
++pub enum ConnState {
++    Connected,
++    Connecting,
++    Disconnecting,
++    #[default]
++    Disconnected,
++    Blocked,
++}
++
++#[derive(Clone, Default, Debug, PartialEq)]
++pub struct MullvadStatus {
++    pub state: ConnState,
++    pub country: String,
++    pub city: String,
++    pub hostname: String,
++    pub protocol: String,
++    pub features: Vec<String>,
++    pub daemon_up: bool,
++}
++
++#[derive(Clone, Default, Debug, PartialEq)]
++pub struct AccountInfo {
++    pub loaded: bool,
++    pub logged_in: bool,
++    pub device: String,
++    pub exp_unix: Option<i64>,
++}
++
++#[derive(Clone, Default, Debug, PartialEq)]
++pub struct City {
++    pub name: String,
++    pub code: String,
++}
++
++#[derive(Clone, Default, Debug, PartialEq)]
++pub struct Country {
++    pub name: String,
++    pub code: String,
++    pub cities: Vec<City>,
++}
++
++#[derive(Clone, Default, Debug)]
++pub struct MullvadState {
++    pub status: MullvadStatus,
++    pub account: AccountInfo,
++    pub custom_lists: Vec<String>,
++    pub countries: Vec<Country>,
++    pub relays_loaded: bool,
++    pub picking: bool,
++    pub expanded: HashSet<String>,
++    pub scroll: usize,
++    pub busy: bool,
++    pub msg: String,
++    /// Measured chip-block height from the last draw so live popups fit tightly without clipping.
++    pub chips_h: Cell<Option<i32>>,
++}
++
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++enum Role {
++    Ok,
++    Warn,
++    Danger,
++    Dim,
++}
++
++impl Role {
++    fn color(self, t: &Theme) -> C {
++        match self {
++            Role::Ok => t.ok,
++            Role::Warn => t.warn,
++            Role::Danger => t.red,
++            Role::Dim => t.text_dim,
++        }
++    }
++}
++
++fn on_fill(bg: C) -> C {
++    if crate::theme::lightness(bg) > 0.6 {
++        C::hex(0x0b0909)
++    } else {
++        WHITE
++    }
++}
++
++/// Parse `mullvad lockdown-mode get` output (`...: on` / `off`).
++pub fn parse_lockdown(out: &str) -> bool {
++    out.split_whitespace().last() == Some("on")
++}
++
++/// Parse `mullvad status --json` output, appending `LockdownMode` when `lockdown_on` is true.
++pub fn parse_status_json(json: &str, lockdown_on: bool) -> Option<MullvadStatus> {
++    let v: serde_json::Value = serde_json::from_str(json).ok()?;
++    let state = match v.get("state").and_then(|s| s.as_str()).unwrap_or("") {
++        "connected" => ConnState::Connected,
++        "connecting" => ConnState::Connecting,
++        "disconnecting" => ConnState::Disconnecting,
++        "error" => ConnState::Blocked,
++        _ => ConnState::Disconnected,
++    };
++    let det = v.get("details");
++    let loc = det.and_then(|d| d.get("location"));
++    let ep = det.and_then(|d| d.get("endpoint"));
++    let s = |obj: Option<&serde_json::Value>, k: &str| obj.and_then(|o| o.get(k)).and_then(|x| x.as_str()).unwrap_or("").to_string();
++    let mut features: Vec<String> = det
++        .and_then(|d| d.get("feature_indicators"))
++        .and_then(|f| f.as_array())
++        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
++        .unwrap_or_default();
++    if lockdown_on && !features.iter().any(|f| f == "LockdownMode") {
++        features.push("LockdownMode".into());
++    }
++    Some(MullvadStatus {
++        state,
++        country: s(loc, "country"),
++        city: s(loc, "city"),
++        hostname: s(loc, "hostname"),
++        protocol: s(ep, "protocol"),
++        features,
++        daemon_up: true,
++    })
++}
++
++/// Human-readable label for a Mullvad feature indicator.
++pub fn feature_label(id: &str) -> String {
++    match id {
++        "QuantumResistance" => "Quantum resistance".into(),
++        "LockdownMode" => "Lockdown mode".into(),
++        "DnsContentBlockers" => "DNS content blockers".into(),
++        "LanSharing" => "Local network sharing".into(),
++        "Multihop" => "Multihop".into(),
++        "SplitTunneling" => "Split tunneling".into(),
++        "Daita" => "DAITA".into(),
++        "DaitaMultihop" => "DAITA multihop".into(),
++        "CustomDns" => "Custom DNS".into(),
++        "CustomMtu" => "Custom MTU".into(),
++        "WireguardPort" => "WireGuard port".into(),
++        "Lwo" => "LWO".into(),
++        "Shadowsocks" => "Shadowsocks".into(),
++        "Udp2Tcp" => "UDP-over-TCP".into(),
++        "Quic" => "QUIC".into(),
++        other => {
++            let mut out = String::new();
++            for (i, ch) in other.chars().enumerate() {
++                if i > 0 && ch.is_uppercase() {
++                    out.push(' ');
++                    out.extend(ch.to_lowercase());
++                } else {
++                    out.push(ch);
++                }
++            }
++            out
++        }
++    }
++}
++
++/// Parse timestamp like `2027-03-20 17:36:47 +01:00` (or `Z` / `UTC`) into Unix seconds.
++pub fn parse_expiry_unix(s: &str) -> Option<i64> {
++    let mut parts = s.split_whitespace();
++    let date = parts.next()?;
++    let time = parts.next()?;
++    let tz = parts.next().unwrap_or("UTC");
++
++    let mut dp = date.split('-').map(|x| x.parse::<i64>().ok());
++    let (y, m, d) = (dp.next()??, dp.next()??, dp.next()??);
++    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
++        return None;
++    }
++
++    let mut tp = time.split(':').map(|x| x.parse::<i64>().ok());
++    let (hh, mm, ss) = (tp.next()??, tp.next()??, tp.next().unwrap_or(Some(0))?);
++    if !(0..=23).contains(&hh) || !(0..=59).contains(&mm) || !(0..=60).contains(&ss) {
++        return None;
++    }
++
++    let offset = parse_tz_offset(tz)?;
++    let days = crate::widgets::days_from_civil(y as i32, m as u32, d as u32);
++    Some(days * 86400 + hh * 3600 + mm * 60 + ss - offset)
++}
++
++fn parse_tz_offset(tz: &str) -> Option<i64> {
++    if tz == "Z" || tz.eq_ignore_ascii_case("UTC") || tz.eq_ignore_ascii_case("GMT") {
++        return Some(0);
++    }
++    let (sign, rest) = match tz.as_bytes().first().copied() {
++        Some(b'+') => (1i64, &tz[1..]),
++        Some(b'-') => (-1i64, &tz[1..]),
++        _ => return None,
++    };
++    let (hh, mm) = if let Some((h, m)) = rest.split_once(':') {
++        (h.parse::<i64>().ok()?, m.parse::<i64>().ok()?)
++    } else if rest.len() == 4 {
++        (rest[..2].parse::<i64>().ok()?, rest[2..].parse::<i64>().ok()?)
++    } else if rest.len() == 2 {
++        (rest.parse::<i64>().ok()?, 0)
++    } else {
++        return None;
++    };
++    Some(sign * (hh * 3600 + mm * 60))
++}
++
++pub fn days_left(exp_unix: i64, now_unix: u64) -> i64 {
++    (exp_unix - now_unix as i64).div_euclid(86400)
++}
++
++pub fn format_days(days: i64) -> String {
++    if days < 0 {
++        "expired".into()
++    } else if days == 1 {
++        "1 day".into()
++    } else {
++        format!("{days} days")
++    }
++}
++
++/// Parse `mullvad account get` output. Never stores the account number.
++pub fn parse_account(out: &str) -> AccountInfo {
++    if out.contains("Not logged in") {
++        return AccountInfo { loaded: true, logged_in: false, ..Default::default() };
++    }
++    let mut device = String::new();
++    let mut exp_unix = None;
++    for line in out.lines() {
++        if let Some(v) = line.strip_prefix("Device name:") {
++            device = v.trim().to_string();
++        } else if let Some(v) = line.strip_prefix("Expires at:") {
++            exp_unix = parse_expiry_unix(v.trim());
++        }
++    }
++    let logged_in = !device.is_empty() || exp_unix.is_some();
++    AccountInfo { loaded: true, logged_in, device, exp_unix }
++}
++
++/// Parse `mullvad custom-list list` output (top-level non-indented names).
++pub fn parse_custom_lists(out: &str) -> Vec<String> {
++    out.lines()
++        .filter(|l| !l.is_empty() && !l.starts_with(char::is_whitespace))
++        .map(|l| l.trim().to_string())
++        .filter(|l| !l.eq_ignore_ascii_case("No custom lists"))
++        .collect()
++}
++
++/// Parse `mullvad relay list` output into countries and their cities.
++pub fn parse_relay_list(out: &str) -> Vec<Country> {
++    let mut countries: Vec<Country> = Vec::new();
++    for line in out.lines() {
++        if line.trim().is_empty() || line.starts_with("\t\t") {
++            continue;
++        }
++        if let Some(rest) = line.strip_prefix('\t') {
++            let before = rest.split(" @ ").next().unwrap_or("").trim();
++            if let Some((name, code_part)) = before.rsplit_once(" (") {
++                if let Some(code) = code_part.strip_suffix(')') {
++                    if let Some(c) = countries.last_mut() {
++                        c.cities.push(City { name: name.trim().to_string(), code: code.to_string() });
++                    }
++                }
++            }
++        } else if !line.starts_with(char::is_whitespace) {
++            if let Some((name, code_part)) = line.trim().rsplit_once(" (") {
++                if let Some(code) = code_part.strip_suffix(')') {
++                    if !code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric()) {
++                        countries.push(Country { name: name.trim().to_string(), code: code.to_string(), cities: Vec::new() });
++                    }
++                }
++            }
++        }
++    }
++    countries
++}
++
++// ── CLI queries & background threads ────────────────────────────────────────
++
++fn mullvad_cmd(args: &[&str]) -> std::io::Result<std::process::Output> {
++    Command::new("mullvad").args(args).stdin(Stdio::null()).output()
++}
++
++pub fn query_status() -> MullvadStatus {
++    let Ok(out) = mullvad_cmd(&["status", "--json"]) else {
++        return MullvadStatus::default();
++    };
++    if !out.status.success() {
++        return MullvadStatus::default();
++    }
++    let lockdown = mullvad_cmd(&["lockdown-mode", "get"]).ok().map(|o| parse_lockdown(&String::from_utf8_lossy(&o.stdout))).unwrap_or(false);
++    parse_status_json(&String::from_utf8_lossy(&out.stdout), lockdown).unwrap_or_default()
++}
++
++pub fn query_account() -> AccountInfo {
++    match mullvad_cmd(&["account", "get"]) {
++        Ok(o) => {
++            let mut text = String::from_utf8_lossy(&o.stdout).to_string();
++            if text.trim().is_empty() {
++                text = String::from_utf8_lossy(&o.stderr).to_string();
++            }
++            parse_account(&text)
++        }
++        Err(_) => AccountInfo { loaded: true, ..Default::default() },
++    }
++}
++
++pub fn query_relays() -> (Vec<String>, Vec<Country>) {
++    let lists = mullvad_cmd(&["custom-list", "list"]).ok().map(|o| parse_custom_lists(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default();
++    let countries = mullvad_cmd(&["relay", "list"]).ok().map(|o| parse_relay_list(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default();
++    (lists, countries)
++}
++
++/// Fetch status, account, and relay lists once on popup open without blocking the UI thread.
++pub fn on_open(tx: Sender<Msg>) {
++    let _ = std::thread::Builder::new().name("mullvad-open".into()).spawn(move || {
++        let _ = tx.send(Msg::MullvadStatus(query_status()));
++        let _ = tx.send(Msg::MullvadAccount(query_account()));
++        let (lists, countries) = query_relays();
++        let _ = tx.send(Msg::MullvadRelays(lists, countries));
++    });
++}
++
++/// Run a `mullvad` mutation command asynchronously, then refresh status.
++pub fn run_action(args: Vec<String>, tx: Sender<Msg>) {
++    let _ = std::thread::Builder::new().name("mullvad-act".into()).spawn(move || {
++        let err = match Command::new("mullvad").args(&args).stdin(Stdio::null()).output() {
++            Ok(o) if o.status.success() => None,
++            Ok(o) => {
++                let s = String::from_utf8_lossy(&o.stderr).trim().to_string();
++                let s = if s.is_empty() { String::from_utf8_lossy(&o.stdout).trim().to_string() } else { s };
++                Some(if s.is_empty() { "mullvad command failed".into() } else { s.chars().take(60).collect() })
++            }
++            Err(_) => Some("mullvad CLI not found".into()),
++        };
++        let _ = tx.send(Msg::MullvadStatus(query_status()));
++        let _ = tx.send(Msg::MullvadDone(err));
++    });
++}
++
++fn spawn_listener(stop: Arc<AtomicBool>, pid: Arc<AtomicU32>, tx: Sender<Msg>) {
++    let _ = std::thread::Builder::new().name("mullvad-listen".into()).spawn(move || {
++        let _ = tx.send(Msg::MullvadStatus(query_status()));
++        while !stop.load(Ordering::SeqCst) {
++            let mut cmd = Command::new("mullvad");
++            cmd.args(["status", "listen"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
++            crate::proc::owned(&mut cmd);
++            let mut child = match cmd.spawn() {
++                Ok(c) => c,
++                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
++                    let _ = tx.send(Msg::MullvadStatus(MullvadStatus::default()));
++                    return;
++                }
++                Err(_) => {
++                    let _ = tx.send(Msg::MullvadStatus(MullvadStatus::default()));
++                    sleep_step(&stop, 12);
++                    continue;
++                }
++            };
++            pid.store(child.id(), Ordering::SeqCst);
++            if stop.load(Ordering::SeqCst) {
++                let _ = child.kill();
++                let _ = child.wait();
++                pid.store(0, Ordering::SeqCst);
++                return;
++            }
++            if let Some(out) = child.stdout.take() {
++                let mut rd = BufReader::new(out);
++                let mut line = String::new();
++                while !stop.load(Ordering::SeqCst) {
++                    line.clear();
++                    match rd.read_line(&mut line) {
++                        Ok(0) | Err(_) => break,
++                        Ok(_) => {
++                            if tx.send(Msg::MullvadStatus(query_status())).is_err() {
++                                let _ = child.kill();
++                                let _ = child.wait();
++                                pid.store(0, Ordering::SeqCst);
++                                return;
++                            }
++                        }
++                    }
++                }
++            }
++            let _ = child.kill();
++            let _ = child.wait();
++            pid.store(0, Ordering::SeqCst);
++            if stop.load(Ordering::SeqCst) {
++                return;
++            }
++            let _ = tx.send(Msg::MullvadStatus(query_status()));
++            sleep_step(&stop, 12);
++        }
++    });
++}
++
++fn sleep_step(stop: &AtomicBool, steps: usize) {
++    for _ in 0..steps {
++        if stop.load(Ordering::SeqCst) {
++            return;
++        }
++        std::thread::sleep(std::time::Duration::from_millis(250));
++    }
++}
++
++impl App {
++    /// Start or stop the `mullvad status listen` thread according to whether `"mullvad"` is on the bar.
++    pub fn mullvad_sync(&mut self) {
++        if self.st.set.on_bar("mullvad") {
++            if self.mullvad_stop.is_none() {
++                let stop = Arc::new(AtomicBool::new(false));
++                self.mullvad_stop = Some(stop.clone());
++                spawn_listener(stop, self.mullvad_pid.clone(), self.tx.clone());
++            }
++        } else if let Some(stop) = self.mullvad_stop.take() {
++            stop.store(true, Ordering::SeqCst);
++            let p = self.mullvad_pid.swap(0, Ordering::SeqCst);
++            if p > 0 {
++                unsafe { libc::kill(p as i32, libc::SIGTERM) };
++            }
++        }
++    }
++}
++
++// ── Bar module ──────────────────────────────────────────────────────────────
++
++fn bar_label(m: &MullvadState) -> (String, Role) {
++    let s = &m.status;
++    match s.state {
++        ConnState::Connected => {
++            let txt = if !s.city.is_empty() {
++                s.city.clone()
++            } else if !s.country.is_empty() {
++                s.country.clone()
++            } else {
++                "on".into()
++            };
++            (txt, Role::Ok)
++        }
++        ConnState::Connecting => ("connecting".into(), Role::Warn),
++        ConnState::Disconnecting => ("disconnecting".into(), Role::Warn),
++        ConnState::Blocked => ("blocked".into(), Role::Warn),
++        ConnState::Disconnected => ("off".into(), Role::Dim),
++    }
++}
++
++pub fn bar(ui: &mut Ui, st: &State, x: i32, h: i32, measure: bool) -> i32 {
++    let t = ui.t;
++    let (txt, role) = bar_label(&st.mullvad);
++    let tw = ui.f.width(PX, &txt);
++    let w = 14 + 6 + tw;
++    if !measure {
++        let r = R::new(x - 2, 0, w + 4, h - 1);
++        let hov = ui.hover(r) || st.popup_is("mullvad");
++        let c = if hov { t.text_hi } else { role.color(&t) };
++        ui.cv.icon("lock", x, (h - 1) / 2 - 7, 2, c);
++        ui.cv.text_in(ui.f, PX, R::new(x + 20, 0, tw + 2, h - 1), &txt, c);
++        ui.zone(r, Act::Popup("mullvad"), Cur::Pointer);
++    }
++    w
++}
++
++pub fn vbar(ui: &mut Ui, st: &State, x0: i32, w: i32, y: i32, measure: bool) -> i32 {
++    let t = ui.t;
++    let (full, role) = bar_label(&st.mullvad);
++    let mut short = String::new();
++    for ch in full.chars().take(6) {
++        short.push(ch);
++        if ui.f.width(PX, &short) > w - 2 {
++            short.pop();
++            break;
++        }
++    }
++    let h = 30;
++    if !measure {
++        let r = R::new(x0, y - 2, w, h + 4);
++        let hov = ui.hover(r) || st.popup_is("mullvad");
++        let c = if hov { t.text_hi } else { role.color(&t) };
++        ui.cv.icon("lock", x0 + w / 2 - 7, y, 2, c);
++        ui.cv.text_center(ui.f, PX, R::new(x0, y + 16, w, 14), &short, c);
++        ui.zone(r, Act::Popup("mullvad"), Cur::Pointer);
++    }
++    h
++}
++
++// ── Popup layout & drawing ──────────────────────────────────────────────────
++
++fn header_role(m: &MullvadState) -> Role {
++    match m.status.state {
++        ConnState::Connected => Role::Ok,
++        ConnState::Connecting | ConnState::Disconnecting => Role::Warn,
++        ConnState::Blocked | ConnState::Disconnected => Role::Danger,
++    }
++}
++
++fn is_logged_out(m: &MullvadState) -> bool {
++    m.account.loaded && !m.account.logged_in && !matches!(m.status.state, ConnState::Connected | ConnState::Connecting)
++}
++
++fn chip_rows_est(features: &[String], max_w: i32) -> i32 {
++    if features.is_empty() {
++        return 0;
++    }
++    let (mut x, mut rows) = (0, 1);
++    for f in features {
++        let label = feature_label(f);
++        // Upper bound for Tiny5 16px (~7 px/char + 18 px padding)
++        let w = (label.chars().count() as i32 * 7 + 18).min(max_w);
++        if x > 0 && x + w > max_w {
++            x = 0;
++            rows += 1;
++        }
++        x += w + 6;
++    }
++    rows * 28 - 6
++}
++
++fn chip_layout(ui: &mut Ui, features: &[String], x0: i32, y0: i32, max_w: i32) -> (Vec<(R, String)>, i32) {
++    if features.is_empty() {
++        return (Vec::new(), 0);
++    }
++    let (mut x, mut y) = (x0, y0);
++    let mut out = Vec::with_capacity(features.len());
++    for f in features {
++        let label = feature_label(f);
++        let w = (ui.f.width(PX, &label) + 16).min(max_w);
++        if x > x0 && x + w > x0 + max_w {
++            x = x0;
++            y += 28;
++        }
++        out.push((R::new(x, y, w, 22), label));
++        x += w + 6;
++    }
++    (out, y + 22 - y0)
++}
++
++fn location_line(s: &MullvadStatus) -> String {
++    match (s.country.is_empty(), s.city.is_empty()) {
++        (false, false) => format!("{}, {}", s.country, s.city),
++        (false, true) => s.country.clone(),
++        (true, false) => s.city.clone(),
++        (true, true) => String::new(),
++    }
++}
++
++pub fn size(st: &State) -> (i32, i32) {
++    let m = &st.mullvad;
++    if m.picking {
++        return (POPUP_W, PICK_H);
++    }
++    let body_w = POPUP_W - 6 - 32;
++    let chips_h = m.chips_h.get().unwrap_or_else(|| chip_rows_est(&m.status.features, body_w));
++    let chips_block = if chips_h > 0 { chips_h + 12 } else { 0 };
++    let msg_h = if m.msg.is_empty() { 0 } else { 22 };
++    if is_logged_out(m) {
++        let h = 36 + 10 + 24 + 40 + chips_block + msg_h + 44 + 18;
++        return (POPUP_W, h);
++    }
++    let place = !location_line(&m.status).is_empty();
++    let host = !m.status.hostname.is_empty();
++    let loc_h = if place { 30 } else { 0 } + if host { 20 } else { 0 };
++    // Header(36) + pad(10) + acct(46) + status(22) + loc_h + gap(8) + chips + msg + buttons(72) + pad(18)
++    let h = 36 + 10 + 46 + 24 + loc_h + 8 + chips_block + msg_h + 72 + 18;
++    (POPUP_W, h)
++}
++
++pub fn draw_popup(ui: &mut Ui, st: &State, fr: R) {
++    let t = ui.t;
++    let m = &st.mullvad;
++    let hdr_col = header_role(m).color(&t);
++    ui.cv.pxbox(fr, &BoxStyle::new(t.glass_bg(), hdr_col).shadow(6));
++    ui.zone(fr, Act::Block, Cur::Default);
++
++    // State-coloured header bar across the top of the popup.
++    ui.cv.fill(R::new(2, 0, fr.w - 4, 2), hdr_col);
++    ui.cv.fill(R::new(2, 1, fr.w - 4, 1), hdr_col);
++    ui.cv.fill(R::new(1, 2, fr.w - 2, 32), hdr_col);
++    let on_hdr = on_fill(hdr_col);
++    ui.cv.icon("lock", 14, 10, 2, on_hdr);
++    ui.cv.text_in(ui.f, PX, R::new(36, 7, fr.w - 50, 22), "MULLVAD VPN", on_hdr);
++
++    let b = R::new(16, 44, fr.w - 32, fr.h - 56);
++    if m.picking {
++        draw_picker(ui, st, b);
++    } else if is_logged_out(m) {
++        draw_logged_out(ui, st, b);
++    } else {
++        draw_main(ui, st, b);
++    }
++}
++
++fn draw_logged_out(ui: &mut Ui, st: &State, b: R) {
++    let t = ui.t;
++    let m = &st.mullvad;
++    let mut y = b.y;
++    ui.cv.text_in(ui.f, PX, R::new(b.x, y, b.w, 20), "NOT LOGGED IN", t.warn);
++    y += 24;
++    ui.cv.text_wrap(ui.f, PX, R::new(b.x, y, b.w, 40), "Log in with your Mullvad account to connect.", t.text_dim, 2);
++    y += 40;
++    y += draw_chips(ui, m, b.x, y, b.w);
++    if !m.msg.is_empty() {
++        ui.cv.text_in(ui.f, PX, R::new(b.x, y, b.w, 18), &m.msg, t.warn);
++    }
++    ui.button(R::new(b.x, b.bottom() - 32, b.w, 32), "Log in", "keys", Tone::Primary, false, true, Act::MullvadLogin);
++}
++
++fn draw_chips(ui: &mut Ui, m: &MullvadState, x: i32, y: i32, w: i32) -> i32 {
++    let t = ui.t;
++    let (chips, ch) = chip_layout(ui, &m.status.features, x, y, w);
++    m.chips_h.set(Some(ch));
++    for (r, label) in chips {
++        ui.cv.pxbox(r, &BoxStyle::new(t.surface, t.border));
++        ui.cv.text_center(ui.f, PX, r, &label, t.text_dim);
++    }
++    if ch > 0 {
++        ch + 12
++    } else {
++        0
++    }
++}
++
++fn draw_main(ui: &mut Ui, st: &State, b: R) {
++    let t = ui.t;
++    let m = &st.mullvad;
++    let mut y = b.y;
++
++    let dev = if !m.account.loaded {
++        "…".to_string()
++    } else if m.account.device.is_empty() {
++        "—".to_string()
++    } else {
++        m.account.device.clone()
++    };
++    let left = if !m.account.loaded {
++        "…".to_string()
++    } else if let Some(exp) = m.account.exp_unix {
++        format_days(days_left(exp, crate::clock::unix_now()))
++    } else {
++        "—".to_string()
++    };
++    ui.cv.text_in(ui.f, PX, R::new(b.x, y, b.w, 18), &format!("Device name: {dev}"), t.text_dim);
++    y += 18;
++    ui.cv.text_in(ui.f, PX, R::new(b.x, y, b.w, 18), &format!("Time left: {left}"), t.text_dim);
++    y += 22;
++    ui.cv.fill(R::new(b.x, y, b.w, 1), t.border);
++    y += 8;
++
++    let (st_label, st_col) = match m.status.state {
++        ConnState::Connected => ("CONNECTED", t.ok),
++        ConnState::Connecting => ("CONNECTING…", t.warn),
++        ConnState::Disconnecting => ("DISCONNECTING…", t.warn),
++        ConnState::Blocked => ("BLOCKED", t.red),
++        ConnState::Disconnected => ("DISCONNECTED", t.red),
++    };
++    ui.cv.text_in(ui.f, PX, R::new(b.x, y, b.w, 20), st_label, st_col);
++    y += 22;
++
++    let place = location_line(&m.status);
++    if !place.is_empty() {
++        ui.cv.text_in(ui.f, PX24, R::new(b.x, y, b.w, 28), &place, t.text_hi);
++        y += 30;
++    }
++    if !m.status.hostname.is_empty() {
++        ui.cv.text_in(ui.f, PX, R::new(b.x, y, b.w, 18), &m.status.hostname, t.text_dim);
++        y += 20;
++    }
++    y += 6;
++    y += draw_chips(ui, m, b.x, y, b.w);
++
++    if !m.msg.is_empty() {
++        ui.cv.text_in(ui.f, PX, R::new(b.x, y, b.w, 18), &m.msg, t.warn);
++    }
++
++    let btn_y = b.bottom() - 72;
++    let enabled = !m.busy;
++    ui.button(R::new(b.x, btn_y, b.w - 38, 32), "Switch location", "pin", Tone::Plain, false, enabled, Act::MullvadSwitch);
++    ui.button(R::new(b.right() - 32, btn_y, 32, 32), "", "reboot", Tone::Plain, false, enabled, Act::MullvadReconnect);
++
++    let act_r = R::new(b.x, btn_y + 40, b.w, 32);
++    match m.status.state {
++        ConnState::Connected | ConnState::Connecting => {
++            ui.button(act_r, "Disconnect", "", Tone::Danger, false, enabled, Act::MullvadDisconnect);
++        }
++        ConnState::Disconnecting => {
++            ui.button(act_r, "Disconnecting…", "", Tone::Plain, false, false, Act::Block);
++        }
++        ConnState::Disconnected | ConnState::Blocked => {
++            draw_ok_button(ui, act_r, "Secure my connection", enabled, Act::MullvadConnect);
++        }
++    }
++}
++
++fn draw_ok_button(ui: &mut Ui, r: R, text: &str, enabled: bool, act: Act) {
++    let t = ui.t;
++    let hov = enabled && ui.hover(r);
++    let down = hov && ui.down;
++    let d = if down { 1 } else { 0 };
++    let base = if enabled { t.ok } else { t.ok.lerp(t.surface, 0.7) };
++    let fill = if hov { base.lerp(WHITE, 0.16) } else { base };
++    let fg = if enabled { on_fill(fill) } else { t.text_faint };
++    ui.cv.pxbox(R::new(r.x + d, r.y + d, r.w, r.h), &BoxStyle::new(fill, C(0)).shadow(2).bevel(true).pressed(down));
++    ui.cv.text_center(ui.f, PX, R::new(r.x + d, r.y + d, r.w, r.h), text, fg);
++    if enabled {
++        ui.zone(r, act, Cur::Pointer);
++    }
++}
++
++pub enum PickerRow<'a> {
++    Header(&'static str),
++    Custom(&'a str),
++    Country { name: &'a str, code: &'a str, has_cities: bool, expanded: bool },
++    City { country: &'a str, code: &'a str, name: &'a str },
++}
++
++pub fn picker_rows(m: &MullvadState) -> Vec<PickerRow<'_>> {
++    let mut rows = Vec::new();
++    if !m.custom_lists.is_empty() {
++        rows.push(PickerRow::Header("Custom lists"));
++        for name in &m.custom_lists {
++            rows.push(PickerRow::Custom(name.as_str()));
++        }
++    }
++    if !m.countries.is_empty() {
++        rows.push(PickerRow::Header("Locations"));
++        for c in &m.countries {
++            let expanded = m.expanded.contains(&c.code);
++            rows.push(PickerRow::Country { name: &c.name, code: &c.code, has_cities: !c.cities.is_empty(), expanded });
++            if expanded {
++                for city in &c.cities {
++                    rows.push(PickerRow::City { country: &c.code, code: &city.code, name: &city.name });
++                }
++            }
++        }
++    }
++    rows
++}
++
++fn draw_picker(ui: &mut Ui, st: &State, b: R) {
++    let t = ui.t;
++    let m = &st.mullvad;
++    let mut y = b.y;
++    ui.button(R::new(b.x, y, 76, 26), "Back", "left", Tone::Plain, false, true, Act::MullvadBack);
++    ui.cv.text_in(ui.f, PX, R::new(b.x + 86, y, b.w - 86, 26), "Select location", t.text_hi);
++    y += 32;
++    ui.cv.fill(R::new(b.x, y, b.w, 1), t.border);
++    y += 8;
++
++    let list_r = R::new(b.x, y, b.w - 8, PICK_VIS as i32 * PICK_ROW_H);
++    ui.zone(list_r, Act::MullvadScroll, Cur::Default);
++
++    let rows = picker_rows(m);
++    if rows.is_empty() {
++        let hint = if m.relays_loaded { "No locations available" } else { "Loading locations…" };
++        ui.cv.text_in(ui.f, PX, R::new(list_r.x, list_r.y + 8, list_r.w, 20), hint, t.text_faint);
++        return;
++    }
++
++    let max_scroll = rows.len().saturating_sub(PICK_VIS);
++    let scroll = m.scroll.min(max_scroll);
++    let enabled = !m.busy;
++
++    for (i, row) in rows.iter().skip(scroll).take(PICK_VIS).enumerate() {
++        let ry = list_r.y + i as i32 * PICK_ROW_H;
++        let r = R::new(list_r.x, ry, list_r.w, PICK_ROW_H - 2);
++        match row {
++            PickerRow::Header(label) => {
++                ui.cv.text_in(ui.f, PX, R::new(r.x + 4, r.y + 2, r.w - 8, r.h), label, t.text_faint);
++            }
++            PickerRow::Custom(name) => {
++                ui.button(r, "", "", Tone::Ghost, false, enabled, Act::MullvadPickCustom((*name).to_string()));
++                ui.cv.icon("pin", r.x + 6, r.cy() - 7, 2, t.red);
++                ui.cv.text_in(ui.f, PX, R::new(r.x + 26, r.y, r.w - 64, r.h), name, t.text);
++                ui.cv.text_right(ui.f, PX, R::new(r.x, r.y, r.w - 6, r.h), "list", t.text_faint);
++            }
++            PickerRow::Country { name, code, has_cities, expanded } => {
++                let cw = if *has_cities { r.w - 30 } else { r.w };
++                let main_r = R::new(r.x, r.y, cw, r.h);
++                ui.button(main_r, "", "", Tone::Ghost, false, enabled, Act::MullvadPickCountry((*code).to_string()));
++                ui.cv.text_in(ui.f, PX, R::new(main_r.x + 8, main_r.y, main_r.w - 12, main_r.h), name, if *expanded { t.text_hi } else { t.text });
++                if *has_cities {
++                    let er = R::new(r.right() - 28, r.y, 28, r.h);
++                    ui.button(er, "", if *expanded { "up" } else { "down" }, Tone::Ghost, *expanded, true, Act::MullvadToggleCountry((*code).to_string()));
++                }
++            }
++            PickerRow::City { country, code, name } => {
++                let cr = R::new(r.x + 16, r.y, r.w - 16, r.h);
++                ui.button(cr, "", "", Tone::Ghost, false, enabled, Act::MullvadPickCity((*country).to_string(), (*code).to_string()));
++                ui.cv.fill(R::new(cr.x + 6, cr.cy() - 2, 4, 4), t.text_faint);
++                ui.cv.text_in(ui.f, PX, R::new(cr.x + 18, cr.y, cr.w - 22, cr.h), name, t.text_dim);
++            }
++        }
++    }
++    crate::settings::scrollbar(ui, R::new(b.right() - 4, list_r.y, 4, list_r.h), PICK_VIS as i32, rows.len() as i32, scroll as i32);
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn parses_connected_status_and_lockdown() {
++        let j = r#"{"state":"connected","details":{"endpoint":{"address":"147.78.240.3:7852","protocol":"udp"},"location":{"hostname":"de-fra-wg-201","city":"Frankfurt","country":"Germany"},"feature_indicators":["QuantumResistance","DnsContentBlockers","LanSharing"]}}"#;
++        let s = parse_status_json(j, true).expect("status");
++        assert_eq!(s.state, ConnState::Connected);
++        assert_eq!(s.country, "Germany");
++        assert_eq!(s.city, "Frankfurt");
++        assert_eq!(s.hostname, "de-fra-wg-201");
++        assert_eq!(s.protocol, "udp");
++        assert_eq!(s.features, vec!["QuantumResistance", "DnsContentBlockers", "LanSharing", "LockdownMode"]);
++
++        // Already present LockdownMode is not duplicated.
++        let j2 = r#"{"state":"error","details":{"feature_indicators":["LockdownMode"]}}"#;
++        let s2 = parse_status_json(j2, true).expect("error status");
++        assert_eq!(s2.state, ConnState::Blocked);
++        assert_eq!(s2.features, vec!["LockdownMode"]);
++
++        assert!(parse_lockdown("Block traffic when the VPN is disconnected: on"));
++        assert!(!parse_lockdown("Block traffic when the VPN is disconnected: off"));
++    }
++
++    #[test]
++    fn parses_disconnected_status_and_feature_labels() {
++        let j = r#"{"state":"disconnected","details":null}"#;
++        let s = parse_status_json(j, false).expect("disconnected");
++        assert_eq!(s.state, ConnState::Disconnected);
++        assert!(s.country.is_empty() && s.city.is_empty() && s.features.is_empty());
++
++        assert_eq!(feature_label("QuantumResistance"), "Quantum resistance");
++        assert_eq!(feature_label("LockdownMode"), "Lockdown mode");
++        assert_eq!(feature_label("DnsContentBlockers"), "DNS content blockers");
++        assert_eq!(feature_label("LanSharing"), "Local network sharing");
++    }
++
++    #[test]
++    fn parses_relay_list_and_custom_lists() {
++        let raw = "\
++Albania (al)
++\tTirana (tia) @ 41.32795°N, 19.81902°W
++\t\tal-tia-wg-001 (45.142.26.2) - hosted by iRegister (rented)
++Germany (de)
++\tBerlin (ber) @ 52.52°N, 13.40°E
++\t\tde-ber-wg-001 (1.2.3.4)
++\tFrankfurt (fra) @ 50.11°N, 8.68°E
++";
++        let cs = parse_relay_list(raw);
++        assert_eq!(cs.len(), 2);
++        assert_eq!(cs[0].name, "Albania");
++        assert_eq!(cs[0].code, "al");
++        assert_eq!(cs[0].cities, vec![City { name: "Tirana".into(), code: "tia".into() }]);
++        assert_eq!(cs[1].name, "Germany");
++        assert_eq!(cs[1].cities.len(), 2);
++        assert_eq!(cs[1].cities[1], City { name: "Frankfurt".into(), code: "fra".into() });
++
++        let cl = "Europe\n\tGermany (de)\n\tFrance (fr)\nUnited States\n\tUSA (us)\n";
++        assert_eq!(parse_custom_lists(cl), vec!["Europe", "United States"]);
++    }
++
++    #[test]
++    fn parses_account_and_expiry_days() {
++        let out = "\
++Mullvad account:    8553346398285767
++Expires at:         2027-03-20 17:36:47 +01:00
++Device name:        Sharp Insect
++";
++        let a = parse_account(out);
++        assert!(a.loaded && a.logged_in);
++        assert_eq!(a.device, "Sharp Insect");
++        let exp = a.exp_unix.expect("expiry");
++        // 2027-03-20 17:36:47 +01:00 == 2027-03-20 16:36:47 UTC
++        let utc = parse_expiry_unix("2027-03-20 16:36:47 UTC").unwrap();
++        assert_eq!(exp, utc);
++        assert_eq!(days_left(exp, (exp - 10 * 86400) as u64), 10);
++        assert_eq!(days_left(exp, (exp + 1) as u64), -1);
++        assert_eq!(format_days(-1), "expired");
++        assert_eq!(format_days(1), "1 day");
++        assert_eq!(format_days(112), "112 days");
++
++        let out_off = "Not logged in on any account";
++        let a2 = parse_account(out_off);
++        assert!(a2.loaded && !a2.logged_in);
++        assert!(a2.device.is_empty());
++    }
++}
+diff --git i/shell/src/app.rs w/shell/src/app.rs
+index ab91063..fd91f1f 100644
+--- i/shell/src/app.rs
++++ w/shell/src/app.rs
+@@ -154,6 +154,10 @@ pub enum Msg {
+     TrayMenu(String, Vec<menu::MItem>),
+     Net(net::NetState),
+     Bt(net::BtState),
++    MullvadStatus(crate::mullvad::MullvadStatus),
++    MullvadAccount(crate::mullvad::AccountInfo),
++    MullvadRelays(Vec<String>, Vec<crate::mullvad::Country>),
++    MullvadDone(Option<String>),
+     /// индикатор приватности: кто пишет микрофон, кто держит камеру, кто смотрит трансляцию
+     Mic(Vec<String>),
+     /// яркость подсветки 0..1 (bright.rs); true — сменилась, показать OSD
+@@ -293,6 +297,7 @@ pub struct State {
+     pub seek: Option<f32>,
+     pub net: net::NetState,
+     pub bt: net::BtState,
++    pub mullvad: crate::mullvad::MullvadState,
+     pub wifi_pass: Field,
+     pub wifi_target: String,
+     /// о низком заряде уже сказали: 1 — на 10%, 2 — на 5%; сбрасывается на зарядке
+@@ -456,6 +461,8 @@ pub struct App {
+     pub mdrag: Option<(i32, i32)>,
+     /// ползунок пиксельности сменил шрифт программ / курсор, recolor ещё не звали
+     pub look_pending: (bool, bool),
++    pub(crate) mullvad_stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
++    pub(crate) mullvad_pid: std::sync::Arc<std::sync::atomic::AtomicU32>,
+ }
+ 
+ pub(crate) const LOCK_BASE: u32 = u32::MAX - 64;
+@@ -517,6 +524,7 @@ impl State {
+             seek: None,
+             net: net::NetState::default(),
+             bt: net::BtState::default(),
++            mullvad: crate::mullvad::MullvadState::default(),
+             wifi_pass: Field::default(),
+             wifi_target: String::new(),
+             bat_warn: 0,
+@@ -692,6 +700,8 @@ pub fn run() {
+         look_pending: (false, false),
+         modal_at: None,
+         mdrag: None,
++        mullvad_stop: None,
++        mullvad_pid: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
+     };
+ 
+     // нити: niri, IPC, D-Bus (уведомления, трей), звук, музыка
+diff --git i/shell/src/bar.rs w/shell/src/bar.rs
+index 30f7ac3..b1b85cc 100644
+--- i/shell/src/bar.rs
++++ w/shell/src/bar.rs
+@@ -352,6 +352,7 @@ fn module(ui: &mut Ui, st: &State, out: &str, m: &str, x: i32, measure: bool) ->
+             w
+         }
+         "privacy" => crate::privacy::bar(ui, st, x, H, measure),
++        "mullvad" => crate::mullvad::bar(ui, st, x, H, measure),
+         "bt" => {
+             if !st.bt.present {
+                 return 0;
+@@ -894,6 +895,7 @@ fn vmodule(ui: &mut Ui, st: &State, out: &str, m: &str, y: i32, measure: bool) -
+             30
+         }
+         "privacy" => crate::privacy::vbar(ui, st, x0, W, y, measure),
++        "mullvad" => crate::mullvad::vbar(ui, st, x0, W, y, measure),
+         "bt" => {
+             if !st.bt.present {
+                 return 0;
+diff --git i/shell/src/click.rs w/shell/src/click.rs
+index b688d4f..8afc947 100644
+--- i/shell/src/click.rs
++++ w/shell/src/click.rs
+@@ -189,6 +189,73 @@ impl App {
+                 self.close_popup();
+                 App::open_tool(&["nm-connection-editor"], &["nmtui"]);
+             }
++            Act::MullvadConnect => {
++                self.st.mullvad.busy = true;
++                self.st.mullvad.msg.clear();
++                crate::mullvad::run_action(vec!["connect".into()], self.tx.clone());
++            }
++            Act::MullvadDisconnect => {
++                self.st.mullvad.busy = true;
++                self.st.mullvad.msg.clear();
++                crate::mullvad::run_action(vec!["disconnect".into()], self.tx.clone());
++            }
++            Act::MullvadReconnect => {
++                self.st.mullvad.busy = true;
++                self.st.mullvad.msg.clear();
++                crate::mullvad::run_action(vec!["reconnect".into()], self.tx.clone());
++            }
++            Act::MullvadSwitch => {
++                self.st.mullvad.picking = true;
++                self.st.mullvad.scroll = 0;
++                self.st.mullvad.msg.clear();
++                if !self.st.mullvad.relays_loaded {
++                    let tx = self.tx.clone();
++                    std::thread::spawn(move || {
++                        let (lists, countries) = crate::mullvad::query_relays();
++                        let _ = tx.send(crate::app::Msg::MullvadRelays(lists, countries));
++                    });
++                }
++                self.resize_popup();
++            }
++            Act::MullvadBack => {
++                self.st.mullvad.picking = false;
++                self.st.mullvad.scroll = 0;
++                self.resize_popup();
++            }
++            Act::MullvadLogin => {
++                self.close_popup();
++                let script = crate::dirs::scripts_dir().join("mullvad");
++                App::spawn(&[script.to_string_lossy().to_string(), "login".into()]);
++            }
++            Act::MullvadToggleCountry(code) => {
++                if !self.st.mullvad.expanded.remove(&code) {
++                    self.st.mullvad.expanded.insert(code);
++                }
++            }
++            Act::MullvadPickCustom(name) => {
++                self.st.mullvad.picking = false;
++                self.st.mullvad.scroll = 0;
++                self.st.mullvad.busy = true;
++                self.st.mullvad.msg.clear();
++                crate::mullvad::run_action(vec!["relay".into(), "set".into(), "custom-list".into(), name], self.tx.clone());
++                self.resize_popup();
++            }
++            Act::MullvadPickCountry(code) => {
++                self.st.mullvad.picking = false;
++                self.st.mullvad.scroll = 0;
++                self.st.mullvad.busy = true;
++                self.st.mullvad.msg.clear();
++                crate::mullvad::run_action(vec!["relay".into(), "set".into(), "location".into(), code], self.tx.clone());
++                self.resize_popup();
++            }
++            Act::MullvadPickCity(country, city) => {
++                self.st.mullvad.picking = false;
++                self.st.mullvad.scroll = 0;
++                self.st.mullvad.busy = true;
++                self.st.mullvad.msg.clear();
++                crate::mullvad::run_action(vec!["relay".into(), "set".into(), "location".into(), country, city], self.tx.clone());
++                self.resize_popup();
++            }
+             Act::BtManager => {
+                 self.close_popup();
+                 App::open_tool(&["blueman-manager", "overskride"], &["bluetoothctl"]);
+@@ -358,6 +425,19 @@ impl App {
+                 self.st.set.step_num(k, if up { 1 } else { -1 });
+                 self.settings_changed();
+             }
++            Act::MullvadScroll
++            | Act::MullvadPickCustom(_)
++            | Act::MullvadPickCountry(_)
++            | Act::MullvadToggleCountry(_)
++            | Act::MullvadPickCity(_, _) => {
++                let total = crate::mullvad::picker_rows(&self.st.mullvad).len();
++                let max = total.saturating_sub(crate::mullvad::PICK_VIS);
++                let next = if up { self.st.mullvad.scroll.saturating_sub(2) } else { (self.st.mullvad.scroll + 2).min(max) };
++                if next != self.st.mullvad.scroll {
++                    self.st.mullvad.scroll = next;
++                    self.dirty(&SKind::Popup);
++                }
++            }
+             _ => {}
+         }
+     }
+diff --git i/shell/src/config.rs w/shell/src/config.rs
+index 3163a1f..afcd16f 100644
+--- i/shell/src/config.rs
++++ w/shell/src/config.rs
+@@ -436,7 +436,7 @@ fn group(m: &str) -> i32 {
+         "workspaces" => 1,
+         "mode" => 2,
+         "tray" => 3,
+-        "net" | "netspeed" | "bt" | "kb" | "cpu" | "ram" | "temp" | "bat" | "profile" | "night" | "privacy" => 4,
++        "net" | "netspeed" | "mullvad" | "bt" | "kb" | "cpu" | "ram" | "temp" | "bat" | "profile" | "night" | "privacy" => 4,
+         "vol" | "media" => 5,
+         "clock" | "notif" | "settings" | "power" => 6,
+         _ => 7,
+@@ -452,6 +452,7 @@ pub const ALL_MODULES: &[(&str, &str)] = &[
+     ("tray", "трей"),
+     ("net", "сеть"),
+     ("netspeed", "скорость сети"),
++    ("mullvad", "mullvad"),
+     ("bt", "bluetooth"),
+     ("kb", "раскладка"),
+     ("cpu", "процессор"),
+diff --git i/shell/src/main.rs w/shell/src/main.rs
+index 5551848..3031900 100644
+--- i/shell/src/main.rs
++++ w/shell/src/main.rs
+@@ -51,6 +51,7 @@ mod login;
+ mod media;
+ mod menu;
+ mod msgs;
++mod mullvad;
+ mod net;
+ mod niri;
+ mod niricfg;
+diff --git i/shell/src/msgs.rs w/shell/src/msgs.rs
+index 0bfcd07..31f2c4f 100644
+--- i/shell/src/msgs.rs
++++ w/shell/src/msgs.rs
+@@ -113,6 +113,40 @@ impl App {
+                 self.st.net = n;
+                 self.dirty(&SKind::Popup);
+             }
++            Msg::MullvadStatus(s) => {
++                if self.st.mullvad.status != s {
++                    self.st.mullvad.status = s;
++                    self.st.mullvad.chips_h.set(None);
++                    self.dirty(&SKind::Bar);
++                    if self.st.popup_is("mullvad") {
++                        self.resize_popup();
++                        self.dirty(&SKind::Popup);
++                    }
++                }
++            }
++            Msg::MullvadAccount(a) => {
++                self.st.mullvad.account = a;
++                if self.st.popup_is("mullvad") {
++                    self.resize_popup();
++                    self.dirty(&SKind::Popup);
++                }
++            }
++            Msg::MullvadRelays(lists, countries) => {
++                self.st.mullvad.custom_lists = lists;
++                self.st.mullvad.countries = countries;
++                self.st.mullvad.relays_loaded = true;
++                if self.st.popup_is("mullvad") {
++                    self.dirty(&SKind::Popup);
++                }
++            }
++            Msg::MullvadDone(err) => {
++                self.st.mullvad.busy = false;
++                self.st.mullvad.msg = err.unwrap_or_default();
++                if self.st.popup_is("mullvad") {
++                    self.resize_popup();
++                    self.dirty(&SKind::Popup);
++                }
++            }
+             Msg::Bt(mut b) => {
+                 // сигналы BlueZ не знают, что идёт сопряжение: его состояние держим до ответа
+                 if !b.op {
+diff --git i/shell/src/panels.rs w/shell/src/panels.rs
+index 5adcc3d..bffef66 100644
+--- i/shell/src/panels.rs
++++ w/shell/src/panels.rs
+@@ -172,6 +172,13 @@ impl App {
+         match kind {
+             "net" => net::refresh_wifi(self.tx.clone()),
+             "bt" => net::refresh_bt(self.tx.clone()),
++            "mullvad" => {
++                self.st.mullvad.picking = false;
++                self.st.mullvad.scroll = 0;
++                self.st.mullvad.msg.clear();
++                self.st.mullvad.chips_h.set(None);
++                crate::mullvad::on_open(self.tx.clone());
++            }
+             "profile" => crate::profile::refresh(None, self.tx.clone()),
+             "cal" => self.st.cal_month = 0,
+             _ => {}
+diff --git i/shell/src/popups.rs w/shell/src/popups.rs
+index 6a4dfdb..8a90335 100644
+--- i/shell/src/popups.rs
++++ w/shell/src/popups.rs
+@@ -11,7 +11,7 @@ use crate::widgets;
+ use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
+ 
+ /// виды всплывашек: `popup KIND`, `yami open KIND`, shot
+-pub const KINDS: &[&str] = &["cal", "sound", "media", "net", "bt", "sys", "profile", "tray", "weather", "privacy", "control"];
++pub const KINDS: &[&str] = &["cal", "sound", "media", "net", "bt", "sys", "profile", "tray", "weather", "privacy", "mullvad", "control"];
+ 
+ impl State {
+     /// открыта всплывашка этого вида
+@@ -79,6 +79,7 @@ pub fn size(kind: &str, st: &State) -> (i32, i32) {
+             (420, 44 + 24 + st.net.active.len().max(1) as i32 * 22 + 130 + wifi + 50)
+         }
+         "privacy" => (380, crate::privacy::popup_h(st)),
++        "mullvad" => crate::mullvad::size(st),
+         "control" => crate::control::size(st),
+         "bt" => (380, 44 + 40 + if st.bt.msg.is_empty() { 0 } else { 24 } + if st.bt.powered { st.bt.devices.len().clamp(1, 8) as i32 * 34 } else { 30 } + 50),
+         "sys" => (440, 44 + 4 * 74 + 40 + 50),
+@@ -96,6 +97,10 @@ pub fn size(kind: &str, st: &State) -> (i32, i32) {
+ pub fn draw(ui: &mut Ui, st: &State, w: i32, h: i32) {
+     let Some(p) = &st.popup else { return };
+     let fr = R::new(0, 0, w - 6, h - 6);
++    if p.kind == "mullvad" {
++        crate::mullvad::draw_popup(ui, st, fr);
++        return;
++    }
+     ui.frame(fr, true);
+     // «язычок» к модулю бара
+     let t = ui.t;
+diff --git i/shell/src/prefs.rs w/shell/src/prefs.rs
+index bc2366d..718b542 100644
+--- i/shell/src/prefs.rs
++++ w/shell/src/prefs.rs
+@@ -221,6 +221,7 @@ impl App {
+     pub fn side_sync(&mut self) {
+         self.night_sync();
+         self.privacy_sync();
++        self.mullvad_sync();
+         let s = &self.st.set;
+         let mut on_bar: Vec<String> = s.bar_left.iter().chain(&s.bar_center).chain(&s.bar_right).cloned().collect();
+         // виджет-скрипт на столе — тот же модуль, запущенный один раз
+diff --git i/shell/src/shot.rs w/shell/src/shot.rs
+index c6e315c..d488061 100644
+--- i/shell/src/shot.rs
++++ w/shell/src/shot.rs
+@@ -72,6 +72,7 @@ const TARGETS: &[&str] = &[
+     "popup:wifi",
+     "popup:bt",
+     "popup:privacy",
++    "popup:mullvad",
+     "popup:control",
+     "popup:control-media",
+     "popup:sys",
+@@ -546,6 +547,9 @@ fn shoot(st: &mut State, res: &mut Res, target: &str, path: &Path) {
+             if arg == "privacy" {
+                 mock_privacy(st);
+             }
++            if arg == "mullvad" {
++                mock_mullvad(st);
++            }
+             if arg.starts_with("control") {
+                 mock_net(st, true);
+                 mock_bt(st);
+@@ -947,3 +951,27 @@ fn mock_privacy(st: &mut State) {
+         Cast { stream: 2, session: 2, pipewire: true, active: false, window: Some(77), ..Default::default() },
+     ];
+ }
++
++fn mock_mullvad(st: &mut State) {
++    use crate::mullvad::{AccountInfo, City, ConnState, Country, MullvadState, MullvadStatus};
++    let exp = crate::clock::unix_now() as i64 + 112 * 86400 + 3600;
++    st.mullvad = MullvadState {
++        status: MullvadStatus {
++            state: ConnState::Connected,
++            country: "Germany".into(),
++            city: "Frankfurt".into(),
++            hostname: "de-fra-wg-201".into(),
++            protocol: "udp".into(),
++            features: vec!["QuantumResistance".into(), "LockdownMode".into(), "DnsContentBlockers".into(), "LanSharing".into()],
++            daemon_up: true,
++        },
++        account: AccountInfo { loaded: true, logged_in: true, device: "Sharp Insect".into(), exp_unix: Some(exp) },
++        custom_lists: vec!["Europe".into(), "United States".into()],
++        countries: vec![
++            Country { name: "Germany".into(), code: "de".into(), cities: vec![City { name: "Berlin".into(), code: "ber".into() }, City { name: "Frankfurt".into(), code: "fra".into() }] },
++            Country { name: "Sweden".into(), code: "se".into(), cities: vec![City { name: "Stockholm".into(), code: "sto".into() }] },
++        ],
++        relays_loaded: true,
++        ..Default::default()
++    };
++}
+diff --git i/shell/src/ui.rs w/shell/src/ui.rs
+index 8662a0f..240ef46 100644
+--- i/shell/src/ui.rs
++++ w/shell/src/ui.rs
+@@ -139,6 +139,17 @@ pub enum Act {
+     WifiNet(String),
+     WifiRescan,
+     NetEditor,
++    MullvadConnect,
++    MullvadDisconnect,
++    MullvadReconnect,
++    MullvadSwitch,
++    MullvadBack,
++    MullvadLogin,
++    MullvadScroll,
++    MullvadPickCustom(String),
++    MullvadPickCountry(String),
++    MullvadToggleCountry(String),
++    MullvadPickCity(String, String),
+     BtPower(bool),
+     BtDev(String),
+     BtScan,

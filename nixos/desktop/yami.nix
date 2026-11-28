@@ -75,7 +75,8 @@
           # not xwayland-satellite's (niri reports that one for X11 windows).
           # yami-lock-mods.patch: reset stale modifiers on keyboard enter and
           # log modifier state when lock-screen PAM/unlock check fails.
-          patches = [./yami-data-unlock.patch ./yami-dock-foot.patch ./yami-games-nix.patch ./yami-lock-mods.patch];
+          # yami-mullvad.patch: native `mullvad` bar module and popup.
+          patches = [./yami-data-unlock.patch ./yami-dock-foot.patch ./yami-games-nix.patch ./yami-lock-mods.patch ./yami-mullvad.patch];
         };
         modules =
           lib.getAttrs ["yami-files" "yami-view" "yami-play" "yami-shot"] inputs.yami.inputs

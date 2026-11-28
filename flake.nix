@@ -1,4 +1,9 @@
 {
+  nixConfig = {
+    extra-substituters = ["https://mujo-cache.cachix.org"];
+    extra-trusted-public-keys = ["mujo-cache.cachix.org-1:pvCCwbg/5/Q9rk21HuDABa+X+jApd/4Rm47f74MJvhs="];
+  };
+
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 

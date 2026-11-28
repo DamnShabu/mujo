@@ -2,7 +2,6 @@
   flake.nixosModules.gaming = {
     config,
     pkgs,
-    self,
     ...
   }: let
     # WFHelper reads the login token out of Warframe's memory. appimage-run
@@ -112,16 +111,11 @@
       wfhelper
       ygo-omega
       ygo-omega-desktop
-      self.packages.${pkgs.stdenv.hostPlatform.system}.cubi
     ];
 
     persistence.data.directories = [
       # WFHelper's login session, overlay settings and stats history.
       ".config/WFHelper"
-      # Cubi: server list, settings and its downloaded Java runtimes. The servers
-      # themselves live wherever they were created (Documents is persisted).
-      ".minecraft_server_gui"
-      ".config/Minecraft Local Server GUI"
       # YGO Omega itself (self-updating), with its decks, replays and login.
       ".local/share/ygo-omega"
       # Unity keeps settings under the company/product name.
