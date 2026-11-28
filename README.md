@@ -1,74 +1,143 @@
 # mujō
 
-Personal NixOS flake: Niri on Wayland with the yami shell, a tmpfs root that resets every boot (impermanence), and user data on a LUKS2 volume opened at the lock screen. Two hosts: `main` (this machine: Intel CPU + AMD GPU, dual monitor) and `generic` (any x86_64 PC, set up by the installer below).
+A ready-made Linux desktop built on [NixOS](https://nixos.org): a clean tiling desktop (Niri with the yami shell), privacy and security settings switched on out of the box, and your personal files kept on an encrypted drive.
 
-## Apply
+- **The system resets every time you boot.** Anything that changed outside your home folder (stray config, leftover files, malware that tried to dig in) is gone after a restart.
+- **Your files stay, encrypted.** Your home folder lives on an encrypted volume that only your password opens. Without it, a stolen laptop or a pulled-out drive shows nothing.
+- **One password does everything:** it logs you in and unlocks your files.
 
-```bash
-nh os switch ~/nixconf/
-# or
-pkexec nixos-rebuild switch --flake /home/user/nixconf#main
-```
+> mujō is a personal project. It works on the author's machines and on regular x86_64 PCs, but it isn't a polished distribution with support. Back up anything you care about before installing.
 
-**`--flake` must be an absolute path** — pkexec runs as root from `/root`. **`git add` new files first**; the flake only sees git-tracked source.
+## What you need
 
-## Fresh install
+- A 64-bit PC (Intel or AMD) with a disk of **at least 64 GB**. **The whole disk gets erased.**
+- A USB stick (2 GB or more).
+- An internet connection. A network cable is easiest; Wi-Fi works too.
+- Preferably a PC that starts in **UEFI** mode (almost every PC from the last ten years). Older "legacy BIOS" PCs work too, with fewer security features.
+- NVIDIA graphics cards are untested (they'd use the basic open-source driver). AMD and Intel graphics work.
 
-> Run from a **NixOS live USB** (x86_64, UEFI recommended), not from the system being replaced.
+## Install
 
-### Guided installer
+### 1. Make a bootable USB stick
 
-Connect to the internet, then:
+1. Download the **NixOS minimal ISO** (64-bit Intel/AMD) from <https://nixos.org/download/#nixos-iso>.
+2. Write it to the USB stick with a tool like [balenaEtcher](https://etcher.balena.io) or [Ventoy](https://www.ventoy.net). This erases the stick.
+
+### 2. Start the PC from the stick
+
+1. Plug the stick in and turn the PC on. Open the boot menu (usually **F12**, **F11**, **F8** or **Esc** right at power-on) and pick the USB stick.
+2. If the PC refuses to start from the stick, enter the firmware setup (usually **Del** or **F2**) and turn **Secure Boot off** for now. You can turn it back on after installing (see [Secure Boot](#secure-boot)).
+3. You'll land at a text prompt (`[nixos@nixos:~]$`).
+
+### 3. Connect to the internet
+
+- **Network cable:** nothing to do.
+- **Wi-Fi:** run `sudo systemctl start wpa_supplicant`, then `wpa_cli`, and in it:
+  ```
+  add_network
+  set_network 0 ssid "YOUR-WIFI-NAME"
+  set_network 0 psk "YOUR-WIFI-PASSWORD"
+  enable_network 0
+  quit
+  ```
+
+Check with `ping -c 2 nixos.org`.
+
+### 4. Run the installer
 
 ```bash
 sudo nix --extra-experimental-features 'nix-command flakes' \
   run --accept-flake-config github:DamnShabu/mujo#install
 ```
 
-A TUI in yami's style walks through 11 steps: pick the disk (the live USB and disks under 64 GB are hidden), choose a username and one password (it is both the login and the key of the encrypted data, and cannot be recovered), type the disk's name to confirm the wipe, and wait. Behind the screens it:
+`--accept-flake-config` lets it download ready-made packages from this project's cache (`mujo-cache.cachix.org`) instead of compiling them.
 
-- partitions and formats with `disko` (tmpfs `/`, btrfs system volume, LUKS2 data volume);
-- writes `nixos/hosts/generic/_machine.nix` for this PC (hardware config + disk) and your username;
-- creates the Secure Boot and store-verify keys on the encrypted volume;
-- copies the configured repo to `~/nixconf` on the encrypted volume;
-- builds the system with live progress, then `nixos-install --system` installs the bootloader.
+The installer guides you through 11 short steps:
 
-Nearly nothing compiles: `--accept-flake-config` adds this repo's binary cache (`mujo-cache.cachix.org`, also in `flake.nix` and `nixos/core/nix.nix`), so packages are downloaded; only small per-machine pieces (initrd, `/etc`, units) build, in seconds. The full log is in `/tmp/mujo-install.log`.
+1. **Checks** your PC and the internet connection.
+2. **Welcome.** Confirm you want to continue.
+3. **Disk.** Pick the disk to install on. The USB stick and small disks are hidden.
+4. **Account.** Pick a username and a password.
+   **Choose the password carefully:** it's your login *and* the key to your files. **It can't be recovered.** If you forget it, your files are lost.
+5. **Confirm.** Type the disk's name (e.g. `nvme0n1`) to confirm it may be erased.
+6. – 11. **Sit back.** It sets up the disk, downloads the system with a progress bar, and installs it. Most of the time is the download (about 3 GB), so it depends on your connection.
 
-`--demo` walks through every screen with a fake disk and touches nothing: `nix run github:DamnShabu/mujo#install -- --demo`.
+When it says **INSTALLATION COMPLETE**, choose **Yes** to restart and pull out the USB stick.
 
-Legacy BIOS works too (GRUB; Secure Boot and the store tamper check are off), but UEFI is recommended.
+**Just want to look?** `--demo` walks through every screen with a fake disk and changes nothing. It runs on any machine with Nix:
+`nix --extra-experimental-features 'nix-command flakes' run github:DamnShabu/mujo#install -- --demo`
 
-### After the install
+## First start
 
-1. Remove the USB stick and restart. The session comes up behind the lock screen; your password unlocks the data.
-2. Secure Boot (UEFI): after the first unlock the keys exist. Enforcing them is a firmware step, `docs/physical-security.md` §2a; check with `mujo-secureboot status`.
-3. Rebuild with `#generic`, not `#main`: `pkexec nixos-rebuild switch --flake /home/user/nixconf#generic`.
-4. `~/nixconf` starts with its own git history. To pull updates: `git -C ~/nixconf remote add origin https://github.com/DamnShabu/mujo`. Keep this machine's own `nixos/core/username`, `nixos/hosts/generic/_machine.nix` and `nixos/security/store-verify.pub` when merging: upstream's store-verify key would fail the tamper check on every boot.
+1. The desktop starts behind a **lock screen**. Type your password: it logs you in and opens your encrypted files.
+2. "Guest" on the lock screen opens a separate guest account with no access to your files. Its files are wiped when it logs out.
+3. **Wi-Fi** on the installed system: open a terminal and run `iwctl`. In it, `device list` shows your Wi-Fi device's name (often `wlan0`); then `station wlan0 connect "YOUR-WIFI-NAME"`.
 
-### Manual fallback
+## Everyday use
 
-From a checkout of this repo on the live system (`git clone … nixconf && cd nixconf`):
+**Change your password:** run `passwd` while you're logged in (your files must be unlocked). It changes the login and the file encryption together.
+
+**Change the system:** the whole system is described by the files in `~/nixconf`. Edit them, then apply:
 
 ```bash
-# 1. Configure target hardware + user, and remove main's store-verify public key
-#    (re-enable per docs/physical-security.md §2c after first unlock; an
-#    unsigned fresh store otherwise stops boot at the tamper warning).
+nh os switch ~/nixconf
+```
+
+If a change breaks something, restart and pick an earlier version in the boot menu (hold **Space** while the PC starts).
+
+**Install a program for good:** add it to the configuration in `~/nixconf` (e.g. `environment.systemPackages` in a module) and run `nh os switch ~/nixconf`. Most programs installed any other way disappear at the next restart, because the system resets.
+
+## Secure Boot
+
+Secure Boot makes the PC refuse to start anything that isn't signed by *your* keys. The installer prepares everything; the last step happens in the firmware, once:
+
+1. Start the installed system and unlock it once. Your Secure Boot keys are created then.
+2. Restart into the firmware setup (usually **Del** or **F2**). In one visit:
+   - clear / reset the **Secure Boot keys** (this is called "Setup Mode"; the wording differs per vendor),
+   - turn **Secure Boot on**,
+   - set a **firmware setup password** and turn off starting from USB, so nobody can simply switch it off again.
+3. Save and restart. The PC enrolls your keys by itself on this start.
+4. Check it in a terminal: `mujo-secureboot status` should say **ENABLED (Enforcing)**.
+
+If the PC won't start afterwards, turn Secure Boot off in the firmware again. Everything else keeps working.
+
+Legacy BIOS PCs can't use Secure Boot.
+
+## Troubleshooting
+
+- **The installer stopped with an error.** The last lines of the log are shown on screen; the full log is in `/tmp/mujo-install.log` on the USB system. Nothing was half-installed in a way that matters: fix the cause (usually the internet connection) and run the install command again.
+- **Forgot the password.** There's no way back in: the files are encrypted with it. Reinstall and restore from your backup.
+- **Black screen or no picture after installing.** Restart and choose an earlier version in the boot menu (hold **Space** while the PC starts), or reinstall.
+
+## For tinkerers
+
+- `AGENTS.md` is the technical reference: commands, design rules, where everything lives.
+- `docs/` holds the security, storage and privacy design documents.
+- The installed system is the `generic` configuration (`nixos/hosts/generic/`); this repo's author's own PC is `main`.
+
+<details>
+<summary>Installing by hand, without the guided installer</summary>
+
+From a copy of this repo on the NixOS USB system (`git clone https://github.com/DamnShabu/mujo nixconf && cd nixconf`):
+
+```bash
+# 1. Your username, this PC's hardware, and no store-verify key yet
+#    (an unsigned fresh install would otherwise stop at boot; see docs/physical-security.md §2c).
 echo "<username>" > nixos/core/username
-# Edit nixos/hosts/generic/_machine.nix with hardware-configuration + disko.devices.disk.main.device
+# Edit nixos/hosts/generic/_machine.nix: hardware config (nixos-generate-config --show-hardware-config)
+# plus disko.devices.disk.main.device = "/dev/disk/by-id/…";
 rm -f nixos/security/store-verify.pub
 git add -A
 
-# 2. Partition + format + mount (`generic` or `.#hostMain` for main).
+# 2. Partition, format and mount the disk (it asks for the encryption password).
 sudo nix --extra-experimental-features 'nix-command flakes' \
   run github:nix-community/disko -- --mode destroy,format,mount --flake .#generic
 
-# 3. Login password hash (read by users.users.<name>.hashedPasswordFile).
+# 3. Login password.
 nix-shell -p mkpasswd --run 'mkpasswd -m yescrypt -R 11 -s' | sudo tee /mnt/persist/passwd >/dev/null
 sudo chmod 600 /mnt/persist/passwd
 
-# 4. Copy the repo onto the encrypted `userdata` subvolume (NOT /mnt/persist/userdata,
-#    which is on the plain root LV and gets hidden underneath the mount after unlock).
+# 4. Put the repo on the encrypted volume as ~/nixconf.
 sudo mkdir -p /tmp/userdata
 sudo mount -t btrfs -o subvol=userdata,noatime,compress=zstd:1 /dev/mapper/data /tmp/userdata
 sudo install -d -o 1000 -g 100 -m 700 /tmp/userdata/home/user
@@ -76,20 +145,8 @@ sudo cp -a . /tmp/userdata/home/user/nixconf
 sudo chown -R 1000:100 /tmp/userdata/home/user/nixconf
 sudo umount /tmp/userdata
 
-# 5. Install and reboot (`#generic` or `#main`).
+# 5. Install, then restart.
 sudo nixos-install --flake .#generic --root /mnt --no-root-passwd
-reboot
 ```
 
-The home is always `/home/user` (uid 1000); the login name comes from `nixos/core/username`.
-
-> Reinstalling over an existing system: use `nixos-rebuild switch`, **not** `nixos-install`, to keep `/persist`.
-
-## Map
-
-| Path | What |
-|---|---|
-| **`AGENTS.md`** | **Source of truth** — commands, constraints, layout, module discovery |
-| `docs/` | Security, storage, privacy and performance specs |
-| `nixos/overrides/README.md` | Machine-local drop-in modules |
-| `flake.nix` | Entrypoint and module auto-discovery |
+</details>
