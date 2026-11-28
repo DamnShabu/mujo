@@ -141,9 +141,9 @@
       substituteInPlace browser/index.ts --replace-fail \
         'launchPersistentContext(profileDir, {' \
         'launchPersistentContext(profileDir, { executablePath: "${lib.getExe pkgs.brave-origin}", args: ["--skip-origin-startup-dialog"],'
-      # mermaid-cli rendering with Brave too, not its own chromium (~730 MB)
+      # Render mermaid on demand so mermaid-cli stays out of the system closure.
       mkdir -p visual-tools/node_modules/.bin
-      ln -s ${lib.getExe (pkgs.mermaid-cli.override {chromium = pkgs.brave-origin;})} visual-tools/node_modules/.bin/mmdc
+      ln -s ${pkgs.writeShellScript "mmdc" ''exec nix run nixpkgs#mermaid-cli -- "$@"''} visual-tools/node_modules/.bin/mmdc
 
       cd $out/skills
       for s in analyze-sessions pdf-reader web-debug youtube-transcript; do

@@ -301,23 +301,10 @@
             open-maximized = true;
           }
           {
-            # The Mullvad app (from its tray icon or the yami widget) drops
-            # down under the bar's right side, where the tray is, like the
-            # app's tray popup on other systems.
-            # ponytail: fixed offset from yami's bar (top, floating, 95 %
-            # wide, tray leftmost on the right); retune x/y if the bar moves.
-            # Its app-id is mullvad-vpn, not the desktop file's StartupWMClass.
-            matches = [{app-id = "^mullvad-vpn$";}];
+            # The Mullvad location picker / login prompt (foot --app-id=mullvad-popup)
+            # floats instead of hitting the maximized rule for regular foot windows.
+            matches = [{app-id = "^mullvad-popup$";}];
             open-floating = true;
-            default-floating-position = _: {
-              props = {
-                # y counts from below the bar (its exclusive zone), x from
-                # the screen's right edge.
-                x = 90;
-                y = 6;
-                relative-to = "top-right";
-              };
-            };
           }
           {
             matches = [

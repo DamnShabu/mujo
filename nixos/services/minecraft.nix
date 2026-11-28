@@ -1,8 +1,9 @@
-{
+{self, ...}: {
   # Minecraft servers in rootless podman, one container per folder under
   # ~/Documents/Servers, published through a playit.gg tunnel (players join
   # on playit's own address, so there is no DNS to run here).
   #
+  #   mujo-mc                                          # gum TUI to manage servers & playit
   #   systemctl --user start minecraft@forge-1.20.1    # also starts playit
   #   journalctl --user -fu minecraft@forge-1.20.1     # console output
   #
@@ -42,7 +43,38 @@
     # Update: podman pull <image>:<tag>, then podman images --digests.
     temurin = "docker.io/library/eclipse-temurin:17-jre@sha256:541b08fc7f494edf14e436ff6bfb55767e4a115c87bfc547b8c5de957b58737f";
     playit = "ghcr.io/playit-cloud/playit-agent:2.0@sha256:29862011f13e6e30c20829261eb52aa9b334598892f1cf2be0790680691b90fd";
+    mujo-mc = pkgs.writeShellApplication {
+      name = "mujo-mc";
+      runtimeInputs = with pkgs; [
+        gum
+        mcrcon
+        util-linux
+        config.virtualisation.podman.package
+        coreutils
+        gnugrep
+        gnused
+        gawk
+        systemd
+        curl
+        jq
+        xdg-utils
+      ];
+      runtimeEnv = {
+        MUJO_MC_PORTS = pkgs.lib.concatMapStringsSep " " toString ports;
+        MUJO_BG = self.theme.base00;
+        MUJO_MUTED = self.theme.base03;
+        MUJO_FG = self.theme.base05;
+        MUJO_RED = self.theme.base08;
+        MUJO_YELLOW = self.theme.base0A;
+        MUJO_GREEN = self.theme.base0B;
+        MUJO_CYAN = self.theme.base0C;
+        MUJO_ACCENT = self.theme.base0D;
+      };
+      meta.mainProgram = "mujo-mc";
+      text = builtins.readFile ./mujo-mc.sh;
+    };
   in {
+    environment.systemPackages = [mujo-mc];
     systemd.user.services."minecraft@" = {
       description = "Minecraft server %i";
       # newuidmap/newgidmap for rootless podman.
