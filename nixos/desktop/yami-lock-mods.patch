@@ -1,5 +1,15 @@
 --- a/shell/src/lock.rs	2026-11-27 15:57:06.325623729 +0100
 +++ b/shell/src/lock.rs	2026-11-27 15:57:06.344790448 +0100
+@@ -98,7 +98,8 @@
+             }
+             Keysym::Escape => self.st.lock_field.clear(),
+             _ => {
+-                let mods = self.mods;
++                // mujo: no Ctrl shortcuts in the password: a Ctrl state left stale by a wake swallowed letters
++                let mods = smithay_client_toolkit::seat::keyboard::Modifiers { ctrl: false, ..self.mods };
+                 App::edit_field(&mut self.st.lock_field, e, &mods);
+             }
+         }
 @@ -144,6 +144,7 @@
              self.sync_titles();
              self.sync_dock();

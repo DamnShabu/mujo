@@ -13,8 +13,6 @@
     lib,
     ...
   }: let
-    user = config.preferences.user.name;
-    uid = toString config.users.users.${user}.uid;
     shell = "${config.programs.yami.package}/bin/yami-shell";
 
     # A yami recolouring template (its docs/CONFIG.md, «templates»): the
@@ -185,21 +183,10 @@
       fi
     '';
 
-    # yami keeps stale input state across a wake; a fresh process starts clean.
-    systemd.services.mujo-yami-wake = {
-      description = "restart yami shell after wake while locked";
-      wantedBy = ["suspend.target"];
-      after = ["suspend.target"];
-      environment.XDG_RUNTIME_DIR = "/run/user/${uid}";
-      serviceConfig = {
-        Type = "oneshot";
-        User = user;
-      };
-      script = ''
-        [ -e /run/user/${uid}/yami-locked ] || exit 0
-        ${shell} msg restart || ${pkgs.systemd}/bin/systemctl --user restart yami-shell.service || true
-      '';
-    };
+    # No restart of the shell after a wake: with the data suspended
+    # (data-sleep.nix) the new shell blocked on the encrypted home and niri
+    # was left with a dead lock nobody could type into. Stale input state
+    # after a wake is handled in the lock field (yami-lock-mods.patch).
 
     # The shell is the polkit agent; only one agent can register.
     security.soteria.enable = lib.mkForce false;
