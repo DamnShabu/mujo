@@ -906,9 +906,58 @@ run_logged() {
   return "$rc"
 }
 
+# Started as a plain script (README: curl), not `nix run`: this repo, the few
+# tools the live USB lacks and the flake inputs step 10 evaluates (two nixpkgs
+# among them) come in the background while the questions are answered. Steps 4
+# and 6 wait for them only if they are still running.
+MUJO_REF="${MUJO_REF:-github:DamnShabu/mujo}"
+BG_DIR=$(mktemp -d /tmp/mujo-bg.XXXXXX)
+BG_PID=""
+bg_start() {
+  (
+    set +e
+    src=$MUJO_FLAKE
+    if [ -z "$src" ]; then
+      src=$(nix flake prefetch --json "$MUJO_REF" 2>>"$LOG_FILE" | sed -n 's/.*"storePath":"\([^"]*\)".*/\1/p')
+    fi
+    printf '%s\n' "$src" > "$BG_DIR/src.new" && mv "$BG_DIR/src.new" "$BG_DIR/src"
+    if [ -n "$src" ] && ! command -v disko >/dev/null; then
+      nix build --no-link --print-out-paths "path:$src#install-tools" > "$BG_DIR/tools.new" 2>>"$LOG_FILE" &&
+        mv "$BG_DIR/tools.new" "$BG_DIR/tools"
+    fi
+    : > "$BG_DIR/tools-done"
+    [ -n "$src" ] && [ "$DEMO" = 0 ] && nix flake archive "path:$src" >>"$LOG_FILE" 2>&1
+  ) &
+  BG_PID=$!
+}
+
+# Waits for $BG_DIR/$1, a spinner row in the open card meanwhile.
+bg_wait() {
+  local f="$1" what="$2" i=0 ch
+  [ -e "$BG_DIR/$f" ] && return 0
+  printf '\033[?25l\033[s' >&2
+  while [ ! -e "$BG_DIR/$f" ] && kill -0 "$BG_PID" 2>/dev/null; do
+    ch="${SPIN_FRAMES[i % ${#SPIN_FRAMES[@]}]}"
+    printf '\033[?2026h\033[u' >&2
+    card_row "$ANSI_ACCENT" "$ch $what" "${ANSI_ACCENT}${ANSI_BOLD}${ch} ${what}${ANSI_RST}"
+    card_bottom "$ANSI_ACCENT"
+    printf '\033[?2026l' >&2
+    i=$((i + 1))
+    sleep 0.1
+  done
+  printf '\033[u\033[J\033[?25h' >&2
+  status_bar u
+  [ -e "$BG_DIR/$f" ]
+}
+
 cleanup() {
   set +e
   [ -t 2 ] && printf '\033[r\033[?25h' >&2
+  if [ -n "$BG_PID" ]; then
+    pkill -P "$BG_PID" 2>/dev/null
+    kill "$BG_PID" 2>/dev/null
+  fi
+  rm -rf "$BG_DIR"
   [ -n "$sbctl_conf" ] && rm -f "$sbctl_conf"
   if [ -n "$ud" ]; then
     if [ "$DEMO" = 0 ]; then
@@ -934,12 +983,13 @@ on_err() {
 
 trap cleanup EXIT
 trap on_err ERR
+bg_start
 
 # 1. Preflight checks
 begin_step 1 "Preflight checks" "Verifying environment and network..."
 [ "$DEMO" = 1 ] || [ "$(id -u)" -eq 0 ] || die "Run as root (with sudo)."
 [ "$(uname -m)" = "x86_64" ] || die "x86_64 architecture is required."
-[ -n "$MUJO_FLAKE" ] && [ -d "$MUJO_FLAKE" ] || die "Flake source path is missing."
+[ -z "$MUJO_FLAKE" ] || [ -d "$MUJO_FLAKE" ] || die "Flake source path is missing."
 priv curl -fsSIL --max-time 5 https://cache.nixos.org >/dev/null ||
   die "Network unreachable (cannot reach cache.nixos.org). Connect to the internet first."
 
@@ -1033,6 +1083,9 @@ acct_pw_note="Password unlocks login and data (unrecoverable if lost)."
 open_card 4 "Account" "$MUJO_ACCENT" 15 \
   "$acct_note" \
   "${acct_pw_note}"$'\x1f'"${ANSI_DIM}${acct_pw_note}${ANSI_RST}"
+bg_wait src "Downloading mujo..." || true
+[ -n "$MUJO_FLAKE" ] || MUJO_FLAKE=$(cat "$BG_DIR/src" 2>/dev/null || true)
+[ -n "$MUJO_FLAKE" ] && [ -d "$MUJO_FLAKE" ] || die "Could not download mujo from $MUJO_REF (see $LOG_FILE)."
 default_user=$(tr -d '[:space:]' < "$MUJO_FLAKE/nixos/core/username")
 err_msg=""
 while true; do
@@ -1100,6 +1153,13 @@ if [ "$confirm" != "$disk_base" ]; then
 fi
 
 # 6. Prepare writable flake copy
+if ! command -v disko >/dev/null; then
+  open_card 6 "Prepare flake" "$MUJO_ACCENT" 10 "Fetching the installer's tools (disko, sbctl, ...)."
+  bg_wait tools-done "Downloading..." || true
+  [ -s "$BG_DIR/tools" ] && PATH="$(cat "$BG_DIR/tools")/bin:$PATH"
+  command -v disko >/dev/null && command -v jq >/dev/null ||
+    die "Could not download the installer's tools (see $LOG_FILE)."
+fi
 begin_step 6 "Prepare flake" "Generating hardware configuration for this machine..."
 workdir=$(mktemp -d /tmp/mujo-install.XXXXXX)
 cp -a "$MUJO_FLAKE"/. "$workdir"/
