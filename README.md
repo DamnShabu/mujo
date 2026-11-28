@@ -85,14 +85,6 @@ The home is always `/home/user` (uid 1000); the login name comes from `nixos/cor
 
 > Reinstalling over an existing system: use `nixos-rebuild switch`, **not** `nixos-install`, to keep `/persist`.
 
-### Keeping the cache current
-
-After changes that touch packages, push the prebuilt closures so installs stay download-only (needs the Cachix token, `cachix authtoken …`, kept in `~/.config/cachix` on the data volume):
-
-```bash
-nix run .#cache-push
-```
-
 ## Map
 
 | Path | What |
