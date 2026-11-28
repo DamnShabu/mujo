@@ -13,6 +13,11 @@
     checks = lib.optionalAttrs (system == "x86_64-linux") {
       hostMain = self.nixosConfigurations.main.config.system.build.toplevel;
       hostGeneric = self.nixosConfigurations.generic.config.system.build.toplevel;
+      # Built, not just evaluated: a shellcheck finding in install.sh broke the
+      # package while the flake check stayed green, and cache-push then pushed
+      # nothing, so installs compiled yami from source.
+      install = self.packages.${system}.install;
+      installTools = self.packages.${system}.install-tools;
     };
   };
 }
