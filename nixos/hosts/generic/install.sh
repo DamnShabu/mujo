@@ -1157,8 +1157,9 @@ if ! command -v disko >/dev/null; then
   open_card 6 "Prepare flake" "$MUJO_ACCENT" 10 "Fetching the installer's tools (disko, sbctl, ...)."
   bg_wait tools-done "Downloading..." || true
   [ -s "$BG_DIR/tools" ] && PATH="$(cat "$BG_DIR/tools")/bin:$PATH"
-  command -v disko >/dev/null && command -v jq >/dev/null ||
+  if ! command -v disko >/dev/null || ! command -v jq >/dev/null; then
     die "Could not download the installer's tools (see $LOG_FILE)."
+  fi
 fi
 begin_step 6 "Prepare flake" "Generating hardware configuration for this machine..."
 workdir=$(mktemp -d /tmp/mujo-install.XXXXXX)
