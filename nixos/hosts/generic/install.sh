@@ -30,7 +30,9 @@ MUJO_ACCENT="${MUJO_ACCENT:-#59C2FF}"
 MUJO_SUBSTITUTER="${MUJO_SUBSTITUTER-https://mujo-cache.cachix.org}"
 MUJO_SUBSTITUTER_KEY="${MUJO_SUBSTITUTER_KEY-mujo-cache.cachix.org-1:pvCCwbg/5/Q9rk21HuDABa+X+jApd/4Rm47f74MJvhs=}"
 
-nix_cfg="max-jobs = auto
+# The live USB's nix has flakes off; only the outer `nix run` got them on its command line.
+nix_cfg="extra-experimental-features = nix-command flakes
+max-jobs = auto
 cores = 0
 http-connections = 128
 max-substitution-jobs = 64
@@ -979,8 +981,9 @@ else
     case "$dev" in /dev/zram* | /dev/loop* | /dev/sr* | /dev/fd*) continue ;; esac
     case "$live_disks" in *" $dev "*) continue ;; esac
     [ "$bytes" -ge 64000000000 ] || continue
-    size_h=$(lsblk -dnpo SIZE "$dev" | xargs)
-    model=$(lsblk -dnpo MODEL "$dev" 2>/dev/null | xargs || true)
+    # awk, not xargs: xargs parses quotes, and some drive models contain one.
+    size_h=$(lsblk -dnpo SIZE "$dev" | awk '{$1=$1; print}')
+    model=$(lsblk -dnpo MODEL "$dev" 2>/dev/null | awk '{$1=$1; print}' || true)
     choices+=("$dev  $size_h  ${model:-unknown}")
   done < <(lsblk -bdnpo NAME,SIZE,TYPE)
 fi
