@@ -169,13 +169,13 @@ demo_build_stream() {
     llvm-21.1.8-lib noto-fonts-2026.11.01 fish-4.2.0 podman-6.1.4 steam-devices-udev-rules
     xwayland-24.1.15 ffmpeg-8.0 wireplumber-0.5.19 mullvad-2026.6 lanzaboote-1.1.0)
   local builds=(mujo-data-dirs unit-niri.service initrd-linux-6.18.64 etc system-path nixos-system-mujo)
-  local np=${#names[@]} nb=${#builds[@]} id=10 i sz total=0
+  local np=${#names[@]} nb=${#builds[@]} id=10 i sz
   ev() { printf '@nix %s\n' "$1" >&2; }
-  ev '{"action":"start","id":1,"level":0,"parent":0,"text":"","type":102,"fields":[]}'
-  ev "{\"action\":\"result\",\"id\":1,\"type\":106,\"fields\":[105,$nb]}"
-  ev "{\"action\":\"result\",\"id\":1,\"type\":106,\"fields\":[100,$np]}"
+  ev '{"action":"start","id":1,"level":0,"parent":0,"text":"","type":104,"fields":[]}'
+  ev "{\"action\":\"result\",\"id\":1,\"type\":105,\"fields\":[0,$nb,0,0]}"
   ev '{"action":"start","id":2,"level":0,"parent":0,"text":"","type":103,"fields":[]}'
   ev "{\"action\":\"result\",\"id\":2,\"type\":106,\"fields\":[100,$((np * 180000000))]}"
+  ev "{\"action\":\"result\",\"id\":2,\"type\":105,\"fields\":[0,$np,0,0]}"
   for i in "${!names[@]}"; do
     sz=$((RANDOM * 8000 + 20000000))
     ev "{\"action\":\"start\",\"id\":$id,\"level\":3,\"parent\":2,\"text\":\"\",\"type\":100,\"fields\":[\"/nix/store/0000000000000000000000000000000$((i % 10))-${names[i]}\",\"https://mujo-cache.cachix.org\",\"local\"]}"
@@ -183,13 +183,14 @@ demo_build_stream() {
     sleep 0.12
     ev "{\"action\":\"result\",\"id\":$id,\"type\":105,\"fields\":[$sz,$sz,0,0]}"
     ev "{\"action\":\"stop\",\"id\":$id}"
-    total=$((total + sz))
+    ev "{\"action\":\"result\",\"id\":2,\"type\":105,\"fields\":[$((i + 1)),$np,0,0]}"
     id=$((id + 1))
   done
   for i in "${!builds[@]}"; do
     ev "{\"action\":\"start\",\"id\":$id,\"level\":3,\"parent\":1,\"text\":\"\",\"type\":105,\"fields\":[\"/nix/store/0000000000000000000000000000000$i-${builds[i]}.drv\",\"\",1,1]}"
     sleep 0.45
     ev "{\"action\":\"stop\",\"id\":$id}"
+    ev "{\"action\":\"result\",\"id\":1,\"type\":105,\"fields\":[$((i + 1)),$nb,0,0]}"
     id=$((id + 1))
   done
   ev '{"action":"stop","id":2}'
@@ -217,7 +218,7 @@ human_gib() { awk -v b="$1" 'BEGIN { if (b >= 1073741824) printf "%.1f GiB", b /
 
 # Reads internal-json on stdin; draws below the saved cursor; nix's error lines go to the log.
 build_view() {
-  local -A atype aname abytes
+  local -A atype aname abytes xbytes pd pe bd be
   local -a running=()
   local exp_builds=0 exp_paths=0 exp_bytes=0 done_builds=0 done_paths=0 bytes=0 last="" frame=0
   local t0 next_draw=0 now kind id a b c
@@ -228,7 +229,11 @@ build_view() {
 
   render() {
     local el pct=0 permille=0 total=$((exp_builds + exp_paths)) ch
-    ((total > 0)) && permille=$(((done_builds + done_paths) * 1000 / total))
+    if ((total > 0)); then
+      permille=$(((done_builds + done_paths) * 1000 / total))
+    elif ((exp_bytes > 0)); then
+      permille=$((bytes * 1000 / exp_bytes))
+    fi
     ((permille > 1000)) && permille=1000
     pct=$((permille / 10))
     el=$(fmt_elapsed "$t0")
@@ -285,26 +290,38 @@ build_view() {
       E)
         case "${atype[$id]:-}" in
           105)
-            done_builds=$((done_builds + 1)) last="${aname[$id]}"
+            last="${aname[$id]}"
             local k
             for k in "${!running[@]}"; do [ "${running[k]}" = "${aname[$id]}" ] && unset 'running[k]' && break; done
             running=("${running[@]}")
             ;;
-          100) done_paths=$((done_paths + 1)) last="${aname[$id]}" ;;
+          100) last="${aname[$id]}" ;;
         esac
         ;;
       X)
-        case "${atype[$id]:-}" in
-          102) [ "$a" = 105 ] && exp_builds=$b
-            [ "$a" = 100 ] && exp_paths=$b ;;
-          103) [ "$a" = 100 ] && exp_bytes=$b ;;
-        esac
+        # SetExpected [type, n]: for type 100 (CopyPath) n is bytes, per parent activity.
+        if [ "$a" = 100 ]; then
+          exp_bytes=$((exp_bytes + b - ${xbytes[$id]:-0}))
+          xbytes[$id]=$b
+        fi
         ;;
       P)
-        if [ "${atype[$id]:-}" = 100 ]; then
-          bytes=$((bytes + a - ${abytes[$id]:-0}))
-          abytes[$id]=$a
-        fi
+        # Progress [done, expected, …]: CopyPaths (103) counts paths, Builds (104)
+        # counts builds, CopyPath (100) counts one path's bytes. Summed per activity.
+        case "${atype[$id]:-}" in
+          100)
+            bytes=$((bytes + a - ${abytes[$id]:-0}))
+            abytes[$id]=$a
+            ;;
+          103)
+            done_paths=$((done_paths + a - ${pd[$id]:-0})) exp_paths=$((exp_paths + b - ${pe[$id]:-0}))
+            pd[$id]=$a pe[$id]=$b
+            ;;
+          104)
+            done_builds=$((done_builds + a - ${bd[$id]:-0})) exp_builds=$((exp_builds + b - ${be[$id]:-0}))
+            bd[$id]=$a be[$id]=$b
+            ;;
+        esac
         ;;
       M) printf '%s %s %s %s\n' "$id" "$a" "$b" "$c" >> "$LOG_FILE" ;;
     esac
