@@ -53,6 +53,13 @@
       '';
 
       # The script refuses anything but x86_64 itself (preflight).
+      # What a stock NixOS live USB lacks for install.sh when it runs as a plain
+      # script (README: curl); it fetches this in the background.
+      packages.install-tools = pkgs.buildEnv {
+        name = "mujo-install-tools";
+        paths = with pkgs; [inputs.disko.packages.${system}.disko sbctl jq openssl git mkpasswd];
+      };
+
       packages.install = pkgs.writeShellApplication {
         name = "mujo-install";
         runtimeInputs = with pkgs; [
@@ -99,7 +106,8 @@
               flake="''${1:-.}"
               nix build --no-link --print-out-paths \
                 "$flake#nixosConfigurations.generic.config.system.build.toplevel" \
-                "$flake#packages.x86_64-linux.install" |
+                "$flake#packages.x86_64-linux.install" \
+                "$flake#packages.x86_64-linux.install-tools" |
                 cachix push mujo-cache
             '';
           });

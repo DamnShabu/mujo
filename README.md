@@ -46,11 +46,10 @@ Check with `ping -c 2 nixos.org`.
 ### 4. Run the installer
 
 ```bash
-sudo nix --extra-experimental-features 'nix-command flakes' \
-  run --accept-flake-config github:DamnShabu/mujo#install
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/DamnShabu/mujo/main/nixos/hosts/generic/install.sh)"
 ```
 
-`--accept-flake-config` lets it download ready-made packages from this project's cache (`mujo-cache.cachix.org`) instead of compiling them.
+It opens right away. While you answer the first questions, it downloads the rest in the background, ready-made from this project's cache (`mujo-cache.cachix.org`), so nothing has to be compiled.
 
 The installer guides you through 11 short steps:
 
@@ -64,8 +63,10 @@ The installer guides you through 11 short steps:
 
 When it says **INSTALLATION COMPLETE**, choose **Yes** to restart and pull out the USB stick.
 
-**Just want to look?** `--demo` walks through every screen with a fake disk and changes nothing. It runs on any machine with Nix:
-`nix --extra-experimental-features 'nix-command flakes' run github:DamnShabu/mujo#install -- --demo`
+**Just want to look?** `--demo` walks through every screen with a fake disk and changes nothing. It runs on any Linux machine with Nix:
+`bash -c "$(curl -fsSL https://raw.githubusercontent.com/DamnShabu/mujo/main/nixos/hosts/generic/install.sh)" _ --demo`
+
+(With Nix flakes you can also start it as `sudo nix --extra-experimental-features 'nix-command flakes' run --accept-flake-config github:DamnShabu/mujo#install`; that waits for all downloads before the first screen.)
 
 ## First start
 

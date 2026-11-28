@@ -26,6 +26,7 @@ bash tests/hardware/test-gpu.sh                                # GPU on the runn
 bash tests/vm/run.sh                                           # boot the host config as a real installed system in a throwaway VM
 bash tests/vm/install.sh                                       # e2e installer VM test (UEFI; prefix BIOS=1 for legacy BIOS)
 sudo nix --extra-experimental-features 'nix-command flakes' run --accept-flake-config github:DamnShabu/mujo#install # TUI installer for generic x86_64 UEFI
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/DamnShabu/mujo/main/nixos/hosts/generic/install.sh)" # same installer, opens at once; repo + install-tools fetched in the background
 nix run .#cache-push                                           # build & push generic + install closures to mujo-cache
 ```
 
