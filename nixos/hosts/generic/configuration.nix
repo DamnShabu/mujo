@@ -13,6 +13,9 @@
       ({lib, ...}: {
         disko.devices.lvm_vg.btrfs_vg.lvs.root.size = lib.mkForce "40%VG";
         networking.wireless.iwd.enable = true;
+        # nh picks nixosConfigurations.<hostname>: "main" (the default) would apply
+        # that machine's hardware here.
+        networking.hostName = "generic";
       })
     ];
   };
