@@ -33,14 +33,23 @@ A NixOS desktop (Niri + the yami shell).
 - **Change the system:** edit `~/nixconf`, then `nh os switch ~/nixconf`. Programs installed any other way vanish on reboot.
 - **Broke something:** hold **Space** at boot and pick an earlier generation.
 
-## Secure Boot
-
-After the first unlock (which creates your keys): in the firmware, reset the Secure Boot keys (Setup Mode), turn Secure Boot on, set a firmware password, and disable USB boot. Restart; `mujo-secureboot status` should say **ENABLED (Enforcing)**. If it won't start, turn Secure Boot off again.
-
 ## Troubleshooting
 
 - **Installer failed:** log is `/tmp/mujo-install.log`; fix the cause (usually network) and rerun.
 - **Forgot the password:** reinstall and restore from backup.
+
+## Built on
+
+- [NixOS](https://nixos.org): the whole system from one config
+- [Niri](https://github.com/YaLTeR/niri) + [yami](https://github.com/Trendorin/yami) ([yami-niri](https://github.com/Trendorin/yami-niri)): scrolling tiling compositor and the desktop shell
+- [lanzaboote](https://github.com/nix-community/lanzaboote): Secure Boot
+- [disko](https://github.com/nix-community/disko) + [impermanence](https://github.com/nix-community/impermanence): disk layout and the reset-on-boot root
+- [nix-mineral](https://github.com/cynicsketch/nix-mineral): system hardening
+- [hjem](https://github.com/feel-co/hjem): home config
+- [nix-wrapper-modules](https://github.com/BirdeeHub/nix-wrapper-modules): wrapped, preconfigured programs
+- [nix-flatpak](https://github.com/gmodena/nix-flatpak): Flatpak apps
+- [flake-parts](https://github.com/hercules-ci/flake-parts), [treefmt-nix](https://github.com/numtide/treefmt-nix), [git-hooks.nix](https://github.com/cachix/git-hooks.nix): flake structure, formatting, pre-commit
+- [pi](https://pi.dev) with [pi-config](https://github.com/amosblomqvist/pi-config), [pi-interactive-subagents](https://github.com/amosblomqvist/pi-interactive-subagents), [learn](https://github.com/amosblomqvist/learn) and [ponytail](https://github.com/DietrichGebert/ponytail): the coding agent setup
 
 ## More
 
