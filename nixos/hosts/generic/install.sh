@@ -920,7 +920,7 @@ run_logged() {
   return "$rc"
 }
 
-# Started as a plain script (README: curl), not `nix run`: this repo, the few
+# Started from installer/flake.nix, not this flake: this repo, the few
 # tools the live USB lacks and the flake inputs step 10 evaluates (two nixpkgs
 # among them) come in the background while the questions are answered. Steps 4
 # and 6 wait for them only if they are still running.
