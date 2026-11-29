@@ -23,7 +23,7 @@ A NixOS desktop (Niri + the yami shell).
    run 'github:DamnShabu/mujo?dir=installer'
    ```
 
-   Pick a disk, username and password; it downloads the prebuilt system (~3 GB) and installs. Add `-- --demo` to click through without touching anything.
+   Answer `y` when Nix asks to use the mujo-cache settings (otherwise it compiles everything). Pick a disk, username and password; it downloads the prebuilt system (~3 GB) and installs. Add `-- --demo` to click through without touching anything.
 
 ## Use
 
