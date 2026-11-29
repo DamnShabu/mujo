@@ -22,3 +22,5 @@ graphify-out/
 # public repo: they include a penetration test of this host.
 reports/
 research_notes/
+.Trash-*/
+.obsidian/

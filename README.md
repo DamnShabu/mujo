@@ -1,6 +1,6 @@
 # mujō
 
-A NixOS desktop (Niri + the yami shell) with security and privacy on by default.
+A NixOS desktop (Niri + the yami shell).
 
 - **The system resets on every boot.** Only your files and declared state survive.
 - **Your files are encrypted.** One password logs you in and unlocks them. It can't be recovered.
@@ -20,7 +20,7 @@ A NixOS desktop (Niri + the yami shell) with security and privacy on by default.
 
    ```bash
    sudo nix --extra-experimental-features 'nix-command flakes' \
-     run --accept-flake-config 'github:DamnShabu/mujo?dir=installer'
+   run 'github:DamnShabu/mujo?dir=installer'
    ```
 
    Pick a disk, username and password; it downloads the prebuilt system (~3 GB) and installs. Add `-- --demo` to click through without touching anything.
