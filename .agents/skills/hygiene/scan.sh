@@ -74,6 +74,21 @@ commented=$(git ls-files '*.nix' | xargs awk '
   {run=0}' || true)
 section "Commented-out Nix blocks (file:line of 3rd line)" "$commented"
 
+# 9. Git-tracked direct children missing from their folder README.md.
+missing_readme=""
+while IFS= read -r readme; do
+  dir="${readme%/README.md}"
+  [[ "$dir" == nixos/desktop/plymouth/images ]] && continue
+  while IFS= read -r child; do
+    [[ "$child" == README.md ]] && continue
+    grep -qF -- "$child" "$readme" || missing_readme+="$dir/$child (missing from $readme)"$'\n'
+  done < <(git ls-files -- "$dir/" | grep -v '^nixos/desktop/plymouth/images/' | while IFS= read -r p; do
+    rel="${p#"$dir/"}"
+    printf '%s\n' "${rel%%/*}"
+  done | sort -u)
+done < <(git ls-files -- nixos/ modules/ installer/ tests/ .agents/ | grep -E '/README\.md$')
+section "Files missing from folder README" "${missing_readme%$'\n'}"
+
 if (( found == 0 )); then
   echo "hygiene scan: clean"
 fi
