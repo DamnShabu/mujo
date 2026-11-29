@@ -1,50 +1,85 @@
-# Development Guide
+# Development guide
 
-Day-to-day workflow for building, checking, testing, and maintaining mujō.
+This guide covers the day-to-day workflow for building, checking, testing, and maintaining mujō. Use it when you are editing modules, running acceptance tests, booting throwaway VMs, or triaging issues.
 
-## Applying Changes
+## At a glance
 
-Because Nix flakes only see files tracked by git, stage any new files with `git add` before building or checking.
+- **Stage new files first:** Nix flakes ignore untracked files, so run `git add` before building or checking.
+- **Use an absolute flake path:** `pkexec` runs from `/root`, so pass `/home/user/nixconf#main` instead of `.#main`.
+- **Three check layers:** Validate with `nix flake check`, offline script self-checks, and live-system acceptance tests after switching.
+- **Safe VM testing:** Boot `main` or test the installer in disposable QEMU VMs without touching your host disk.
 
-```bash
-nh os switch ~/nixconf/                                        # apply (everyday)
-pkexec nixos-rebuild switch --flake /home/user/nixconf#main   # apply (raw; user accepts the polkit prompt)
-```
+## Applying changes
 
-`nixos-rebuild` under `pkexec` runs as root from `/root`, so `--flake` must be an absolute path (`/home/user/nixconf#main`); a relative `.#main` resolves inside `/root` and fails.
+1. Stage any new files with `git add` so the flake can see them.
+2. Apply the configuration:
 
-## Three Layers of Correctness
+   ```bash
+   nh os switch ~/nixconf/
+   ```
 
-Correctness is verified at three distinct layers, from fast offline checks to live-system probes:
+   Or run `nixos-rebuild` directly and accept the polkit prompt:
+
+   ```bash
+   pkexec nixos-rebuild switch --flake /home/user/nixconf#main
+   ```
+
+> [!NOTE]
+> `nixos-rebuild` under `pkexec` runs as root from `/root`, so `--flake` must be an absolute path (`/home/user/nixconf#main`). A relative `.#main` resolves inside `/root` and fails.
+
+## Three layers of correctness
+
+Correctness is verified at three layers, from fast offline checks to live-system probes:
 
 ```mermaid
 flowchart LR
-    L1["1. nix flake check (eval + hostMain/hostGeneric + treefmt/pre-commit)"] --> L2["2. Offline self-checks (script unit checks)"]
-    L2 --> L3["3. Live acceptance suite (tests/run-all-tests.sh after rebuild)"]
+    L1["1. Flake check and formatting"] --> L2["2. Offline self-checks"]
+    L2 --> L3["3. Live acceptance tests"]
 ```
 
-1. **Flake evaluation and build (`nix flake check`):** Evaluates the flake, builds `checks.hostMain`, `checks.hostGeneric`, `checks.install`, and `checks.installTools` (`nixos/hosts/main/checks.nix`), and runs `treefmt` plus `pre-commit` hooks (`alejandra`, `deadnix`, `shellcheck` from `modules/flake/dev.nix`).
-2. **Offline self-checks:** Standalone scripts that validate parsers, wire formats, scoring logic, and shell helpers without a running host.
-3. **Running-host acceptance tests:** `tests/run-all-tests.sh` and `tests/hardware/test-gpu.sh` probe the **running** system, so they deliberately fail until you rebuild and switch into the new generation.
+1. **Flake evaluation and build:** `nix flake check` evaluates the flake, builds `checks.hostMain`, `checks.hostGeneric`, `checks.install`, and `checks.installTools`, and runs `treefmt` plus `pre-commit` hooks (`alejandra`, `deadnix`, `shellcheck`).
+2. **Offline self-checks:** Standalone scripts validate parsers, wire formats, scoring logic, and shell helpers without a running host.
+3. **Running-host acceptance tests:** `tests/run-all-tests.sh` and `tests/hardware/test-gpu.sh` probe the running system, so they deliberately fail until you rebuild and switch into the new generation.
 
-## Commands and Self-Checks
+## Formatting and pre-commit
+
+Run `nix fmt` to format Nix files with `alejandra`, and run `nix develop -c true` to install or refresh the git pre-commit hook (`treefmt`, `deadnix`, and `shellcheck -S warning`).
+
+## VM tests, installer, and cache
+
+- **Throwaway host VM:** `bash tests/vm/run.sh` builds `nixosConfigurations.main` with a temporary qcow2 overlay (deleted on exit). It logs in automatically as root (`vmtest`) and uses `secretsecret` for the user and data-volume password.
+- **End-to-end installer VM:** `bash tests/vm/install.sh` boots a minimal NixOS ISO over OVMF UEFI (or legacy BIOS with `BIOS=1`), serves the local store and repo, drives the installer over serial with `pexpect`, and verifies the installed system.
+- **TUI installer:** `installer/flake.nix` is a single-input flake pinned to `nixpkgs` so `nix run` starts quickly on a live USB while fetching the main repo in the background. Pass `-- --demo` to preview the UI without touching any disk.
+- **Binary cache:** `nix run .#cache-push` builds `nixosConfigurations.generic`, `packages.x86_64-linux.install`, `packages.x86_64-linux.install-tools`, and the `installer` flake, then pushes them to `mujo-cache`.
+
+## Issues and coding agents
+
+Issues and specifications live on GitHub in `DamnShabu/mujo` and are managed with the `gh` CLI (PRs are not used as a request surface). See the [issue tracker guide](agents/issue-tracker.md) and [triage labels guide](agents/triage-labels.md) for the exact `gh` and `/wayfinder` conventions used by agent skills.
+
+- **Rules and skills:** `.agents/rules/rtk.md` requires prefixing supported shell commands with `rtk` to compress CLI output. `.agents/skills/` holds repo skills (`handoff`, `hygiene`, `overhaul`), and `~/.agents` is persisted.
+- **Agent setup:** `nixos/apps/pi.nix` configures `pi-coding-agent` and `agy` Gemini subagents without runtime `npm` installs.
+- **MCP servers:** `.mcp.json` registers `nixos` (`mcp-nixos`) and `vm` (`mujo-vm-mcp`); `.pi/mcp.json` registers `vm` for `pi` and `agy`.
+
+## Reference
+
+### Everyday commands
 
 ```bash
 nh os switch ~/nixconf/                                        # apply (everyday)
-pkexec nixos-rebuild switch --flake /home/user/nixconf#main   # apply (raw; user accepts the polkit prompt)
-nix flake check                                                # evaluate (also treefmt + pre-commit: alejandra, deadnix, shellcheck)
-nix fmt                                                        # format (treefmt; modules/flake/dev.nix)
-nix develop -c true                                            # (re)install the git pre-commit hook
-nix flake show                                                 # inspect outputs
-bash tests/run-all-tests.sh                                    # security acceptance tests (checks the RUNNING system)
-bash tests/hardware/test-gpu.sh                                # GPU on the running system: driver, firmware, ReBAR, hangs/resets this boot
-bash tests/vm/run.sh                                           # boot the host config as a real installed system in a throwaway VM
-bash tests/vm/install.sh                                       # e2e installer VM test (UEFI; prefix BIOS=1 for legacy BIOS)
-sudo nix --extra-experimental-features 'nix-command flakes' run --accept-flake-config 'github:DamnShabu/mujo?dir=installer' # TUI installer (installer/flake.nix: one input, starts fast; fetches the repo in the background)
+pkexec nixos-rebuild switch --flake /home/user/nixconf#main   # apply (raw; accept polkit prompt)
+nix flake check                                                # evaluate + treefmt + pre-commit
+nix fmt                                                        # format Nix files
+nix develop -c true                                            # (re)install git pre-commit hook
+nix flake show                                                 # inspect flake outputs
+bash tests/run-all-tests.sh                                    # security acceptance tests (running system)
+bash tests/hardware/test-gpu.sh                                # GPU checks on the running system
+bash tests/vm/run.sh                                           # boot main in a throwaway VM
+bash tests/vm/install.sh                                       # e2e installer VM test (BIOS=1 for legacy BIOS)
+sudo nix --extra-experimental-features 'nix-command flakes' run --accept-flake-config 'github:DamnShabu/mujo?dir=installer' # TUI installer
 nix run .#cache-push                                           # build & push generic + install closures to mujo-cache
 ```
 
-### Offline Self-Checks
+### Offline self-checks
 
 ```bash
 nix shell nixpkgs#shellcheck -c shellcheck -S warning \
@@ -58,20 +93,7 @@ bash nixos/security/store-verify-check.sh        # store tamper check: sign, ver
 bash nixos/services/mujo-mc.sh --self-test       # mujo-mc server.properties / user_jvm_args.txt / RCON helpers
 ```
 
-## VM Tests, Installer, and Cache
-
-- **Throwaway host VM (`bash tests/vm/run.sh`):** Builds `nixosConfigurations.main` with `tests/vm/disko-vm.nix` into a temporary qcow2 overlay (deleted on exit). Logs in automatically as root (`vmtest`); the user and data-volume password is `secretsecret`.
-- **End-to-end installer VM (`bash tests/vm/install.sh`):** Boots a minimal NixOS ISO over OVMF UEFI (or legacy BIOS with `BIOS=1`), serves the local store and repo, drives `nixos/hosts/generic/install.sh` over serial with `pexpect`, and verifies the installed system.
-- **TUI installer (`installer/flake.nix`):** A single-input flake pinned to `nixpkgs` so `nix run` starts quickly on a live USB while fetching the main repo in the background. Pass `-- --demo` to preview the UI without touching any disk.
-- **Binary cache (`nix run .#cache-push`):** Defined in `modules/flake/perSystem.nix`; builds `nixosConfigurations.generic`, `packages.x86_64-linux.install`, `packages.x86_64-linux.install-tools`, and the `installer` flake, then pushes them to `mujo-cache`.
-
-## Formatting and Pre-Commit
-
-`modules/flake/dev.nix` configures `treefmt` (`alejandra`) and `git-hooks` (`treefmt`, `deadnix`, `shellcheck -S warning`). Run `nix fmt` to format Nix files, and `nix develop -c true` to install or refresh the git pre-commit hook.
-
-## Issues and Triage
-
-Issues and specifications live on GitHub in `DamnShabu/mujo` and are managed with the `gh` CLI (PRs are not used as a request surface). Five canonical triage labels are used:
+### Triage labels
 
 | Label | Meaning |
 | :--- | :--- |
@@ -81,10 +103,10 @@ Issues and specifications live on GitHub in `DamnShabu/mujo` and are managed wit
 | `ready-for-human` | Requires human implementation. |
 | `wontfix` | Will not be actioned. |
 
-See [docs/agents/issue-tracker.md](agents/issue-tracker.md) and [docs/agents/triage-labels.md](agents/triage-labels.md) for the exact `gh` and `/wayfinder` conventions used by agent skills.
+### Key files
 
-## Coding Agents
-
-- **Rules and skills (`.agents/`):** `.agents/rules/rtk.md` requires prefixing supported shell commands with `rtk` to compress CLI output. `.agents/skills/` holds repo skills (`handoff`, `hygiene`, `overhaul`), and `~/.agents` is persisted in `nixos/core/general.nix`.
-- **Agent setup (`nixos/apps/pi.nix`):** Configures `pi-coding-agent` and `agy` Gemini subagents without runtime `npm` installs.
-- **MCP servers:** `.mcp.json` registers `nixos` (`mcp-nixos`, installed in `nixos/core/nix.nix`) and `vm` (`mujo-vm-mcp`, `nixos/apps/vm-mcp/`); `.pi/mcp.json` registers `vm` for `pi` and `agy`.
+- `nixos/hosts/main/checks.nix` — `checks.*` flake targets
+- `modules/flake/dev.nix` — `treefmt` and `git-hooks` configuration
+- `modules/flake/perSystem.nix` — `cache-push` app and vendored packages
+- `tests/vm/disko-vm.nix`, `nixos/hosts/generic/install.sh`, `installer/flake.nix` — VM and installer tooling
+- `nixos/core/general.nix`, `nixos/core/nix.nix`, `nixos/apps/vm-mcp/` — agent persistence and MCP setup
