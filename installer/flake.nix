@@ -21,7 +21,7 @@
       name = "mujo-install";
       # bash, curl, gawk, util-linux, cryptsetup, lvm2 and nixos-install come
       # with the live USB; these don't.
-      runtimeInputs = with pkgs; [disko sbctl jq openssl git mkpasswd];
+      runtimeInputs = with pkgs; [disko sbctl jq openssl gitMinimal mkpasswd];
       runtimeEnv.MUJO_CONSOLE_FONT = "${pkgs.terminus_font}/share/consolefonts/ter-v16b.psf.gz";
       text = builtins.readFile ../nixos/hosts/generic/install.sh;
     };
