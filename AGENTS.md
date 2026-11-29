@@ -25,8 +25,7 @@ bash tests/run-all-tests.sh                                    # security accept
 bash tests/hardware/test-gpu.sh                                # GPU on the running system: driver, firmware, ReBAR, hangs/resets this boot
 bash tests/vm/run.sh                                           # boot the host config as a real installed system in a throwaway VM
 bash tests/vm/install.sh                                       # e2e installer VM test (UEFI; prefix BIOS=1 for legacy BIOS)
-sudo nix --extra-experimental-features 'nix-command flakes' run --accept-flake-config github:DamnShabu/mujo#install # TUI installer for generic x86_64 UEFI
-sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/DamnShabu/mujo/main/nixos/hosts/generic/install.sh)" # same installer, opens at once; repo + install-tools fetched in the background
+sudo nix --extra-experimental-features 'nix-command flakes' run --accept-flake-config 'github:DamnShabu/mujo?dir=installer' # TUI installer (installer/flake.nix: one input, starts fast; fetches the repo in the background)
 nix run .#cache-push                                           # build & push generic + install closures to mujo-cache
 ```
 
@@ -72,6 +71,7 @@ nixos/
 │                 _boot.nix, _networking.nix, _hardware-and-services.nix, _gpu.nix, _main-hardware.nix, _usbguard.nix,
 │                 disko.nix, checks.nix (re-exports the toplevels as checks.hostMain/hostGeneric)
 ├── hosts/generic/ configuration.nix -> nixosConfigurations.generic; _machine.nix (installer-generated), install.sh
+│                 (run via installer/flake.nix: a separate one-input flake so `nix run` starts fast)
 ├── core/         base options, user, persistence, impermanence, nix daemon, hjem, ui-overrides
 ├── desktop/      session, GTK, plymouth, notifications, auth prompts, shell (yami), welcome wizard
 ├── security/     modular security architecture (baseline, kernel, boot, storage, data-lock, data-sleep, sentry, network, users, devices, audit, privacy, mineral, store-verify)

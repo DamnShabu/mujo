@@ -104,10 +104,17 @@
             runtimeInputs = [pkgs.cachix];
             text = ''
               flake="''${1:-.}"
+              # installer/ reads ../nixos/...: as a git flake, not a path: one
+              if [ -d "$flake/.git" ]; then
+                installer="git+file://$(realpath "$flake")?dir=installer"
+              else
+                installer="$flake?dir=installer"
+              fi
               nix build --no-link --print-out-paths \
                 "$flake#nixosConfigurations.generic.config.system.build.toplevel" \
                 "$flake#packages.x86_64-linux.install" \
-                "$flake#packages.x86_64-linux.install-tools" |
+                "$flake#packages.x86_64-linux.install-tools" \
+                "$installer" |
                 cachix push mujo-cache
             '';
           });

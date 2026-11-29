@@ -689,16 +689,27 @@ begin_step() {
   fi
 }
 
+# The open card is state, not just output: every prompt redraws the whole
+# screen from it on each keypress, so a prompt asked again (a failed password
+# confirm) replaces the old one instead of stacking under it.
+CARD_NUM=0 CARD_TITLE="" CARD_COLOR="" CARD_EST=14
+CARD_BODY=()
 open_card() {
-  local num="$1" title="$2" border_color="$3" est_rows="$4"
+  CARD_NUM="$1" CARD_TITLE="$2" CARD_COLOR="$3" CARD_EST="$4"
   shift 4
+  CARD_BODY=("$@")
+  step="STEP ${CARD_NUM}/11 · ${CARD_TITLE^^}"
+  redraw_card
+}
+
+redraw_card() {
   term_size
-  CARD_BORDER_ANSI=$(hex_fg "$border_color")
-  step="STEP ${num}/11 · ${title^^}"
+  CARD_BORDER_ANSI=$(hex_fg "$CARD_COLOR")
   printf '\033[2J\033[H' >&2
-  draw_top_margin "$est_rows"
-  card_top_lines "$num" "$title" "$CARD_BORDER_ANSI"
-  [ "$#" -gt 0 ] && card_body_lines "$CARD_BORDER_ANSI" "$@"
+  draw_top_margin "$CARD_EST"
+  card_top_lines "$CARD_NUM" "$CARD_TITLE" "$CARD_BORDER_ANSI"
+  [ "${#CARD_BODY[@]}" -gt 0 ] && card_body_lines "$CARD_BORDER_ANSI" "${CARD_BODY[@]}"
+  return 0
 }
 
 read_key() {
@@ -715,10 +726,10 @@ read_key() {
 ui_confirm() {
   local border_ansi="$1" prompt="$2"
   local sel=0 key=""
-  printf '\033[?25l\033[s' >&2
+  printf '\033[?25l' >&2
   while true; do
-    printf '\033[u\033[J' >&2
-    status_bar u
+    printf '\033[?2026h' >&2 # one frame, shown whole (sync output)
+    redraw_card
     card_row "$border_ansi" ""
     card_row "$border_ansi" "$prompt" "${ANSI_FG}${ANSI_BOLD}${prompt}${ANSI_RST}"
     local b_yes b_no
@@ -731,6 +742,7 @@ ui_confirm() {
     fi
     card_row "$border_ansi" "  Yes      No  " "${b_yes}  ${b_no}"
     card_footer "$border_ansi" "←/→ toggle · enter submit · y Yes · n No"
+    printf '\033[?2026l' >&2
 
     key=$(read_key) || { printf '\033[?25h' >&2; return 1; }
     case "$key" in
@@ -746,10 +758,10 @@ ui_choose() {
   local border_ansi="$1" header="$2"
   shift 2
   local items=("$@") sel=0 count=$# key="" i
-  printf '\033[?25l\033[s' >&2
+  printf '\033[?25l' >&2
   while true; do
-    printf '\033[u\033[J' >&2
-    status_bar u
+    printf '\033[?2026h' >&2 # one frame, shown whole (sync output)
+    redraw_card
     card_row "$border_ansi" ""
     card_row "$border_ansi" "$header" "${ANSI_FG}${ANSI_BOLD}${header}${ANSI_RST}"
     for ((i = 0; i < count; i++)); do
@@ -761,6 +773,7 @@ ui_choose() {
       fi
     done
     card_footer "$border_ansi" "↑/↓ navigate · enter submit"
+    printf '\033[?2026l' >&2
 
     key=$(read_key) || { printf '\033[?25h' >&2; return 1; }
     case "$key" in
@@ -781,10 +794,10 @@ ui_input() {
   [ "$mode" = "text" ] && val="$init"
   [ "$mode" = "placeholder" ] && placeholder="$init"
 
-  printf '\033[?25l\033[s' >&2
+  printf '\033[?25l' >&2
   while true; do
-    printf '\033[u\033[J' >&2
-    status_bar u
+    printf '\033[?2026h' >&2 # one frame, shown whole (sync output)
+    redraw_card
     card_row "$border_ansi" ""
     [ -n "$err" ] && card_body_lines "$border_ansi" "${err}"$'\x1f'"${ANSI_RED}${err}${ANSI_RST}"
     [ -n "$header" ] && card_body_lines "$border_ansi" "$header"
@@ -811,6 +824,7 @@ ui_input() {
     fi
     card_row "$border_ansi" "$plain_line" "$styled_line"
     card_footer "$border_ansi" "enter submit · backspace delete"
+    printf '\033[?2026l' >&2
 
     local ch=""
     IFS= read -rsn1 ch || { printf '\033[?25h' >&2; return 1; }
