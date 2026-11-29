@@ -53,6 +53,7 @@ leave those hunks unstaged.
 | Shell script without `set -u`/pipefail | Add `set -euo pipefail` (or `-uo` for a test driver that must keep going), then re-read for anything that relied on lax mode (`grep` with no match, unset vars). |
 | Debt marker | `ponytail:` marks an *accepted* trade-off with its reason — check the reason still holds (e.g. the nixpkgs version it waits on); drop it once it doesn't. `TODO`/`FIXME`/`XXX`/`HACK`: fix if trivial (<10 lines), delete if obsolete, else list it. Markers inside vendored `.patch` files are upstream's — ignore. Never invent an issue number. |
 | Commented-out Nix block | Delete. |
+| Files missing from folder README | Add a one-line row for it to that README (or delete the file if dead). |
 
 The scanner is heuristic: every finding is a lead, not a verdict. Confirm before
 editing.
