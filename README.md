@@ -7,36 +7,26 @@ A NixOS desktop (Niri + the yami shell).
 
 > Personal project, no support. Installing erases the whole disk.
 
-## Needs
+## Requirements
 
-- x86_64 PC, disk ≥ 64 GB, internet. UEFI preferred (legacy BIOS works, without Secure Boot).
-- AMD or Intel graphics. NVIDIA is untested.
+x86_64, UEFI (legacy BIOS works without Secure Boot), ≥ 64 GB disk. AMD/Intel graphics; NVIDIA untested.
 
 ## Install
 
-1. Boot the [NixOS minimal ISO](https://nixos.org/download/#nixos-iso) from USB. If it won't boot, turn Secure Boot off for now.
-2. Get online (cable, or Wi-Fi via `wpa_cli`).
-3. Run:
+From the NixOS minimal ISO, online:
 
-   ```bash
-   sudo nix --extra-experimental-features 'nix-command flakes' \
-   run 'github:DamnShabu/mujo?dir=installer'
-   ```
+```bash
+sudo nix --extra-experimental-features 'nix-command flakes' run 'github:DamnShabu/mujo?dir=installer'
+```
 
-   Answer `y` when Nix asks to use the mujo-cache settings (otherwise it compiles everything). Pick a disk, username and password; it downloads the prebuilt system (~3 GB) and installs. Add `-- --demo` to click through without touching anything.
+Accept the `mujo-cache` substituter prompt to skip building. `-- --demo` runs the TUI against a fake disk. Log: `/tmp/mujo-install.log`.
 
-## Use
+## Notes
 
-- **Login:** the lock screen's password opens your session and files. "Guest" is a throwaway account.
-- **Wi-Fi:** `iwctl`, then `station wlan0 connect "NAME"`.
-- **Password:** `passwd` (while unlocked) changes login and encryption together.
-- **Change the system:** edit `~/nixconf`, then `nh os switch ~/nixconf`. Programs installed any other way vanish on reboot.
-- **Broke something:** hold **Space** at boot and pick an earlier generation.
-
-## Troubleshooting
-
-- **Installer failed:** log is `/tmp/mujo-install.log`; fix the cause (usually network) and rerun.
-- **Forgot the password:** reinstall and restore from backup.
+- The lock screen password opens the LUKS data volume; there is no recovery. "Guest" is a throwaway account.
+- `passwd` (while unlocked) rotates the login and LUKS passphrase together.
+- Wi-Fi is iwd.
+- Config lives in `~/nixconf`; apply with `nh os switch ~/nixconf`. Anything not declared there is gone after reboot.
 
 ## Built on
 
