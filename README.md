@@ -1,6 +1,4 @@
-<a href="https://ko-fi.com/damnshabu"><img align="right" src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi"></a>
-
-# mujō
+# mujō <a href="https://ko-fi.com/damnshabu"><img align="right" src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi"></a>
 
 A NixOS desktop (Niri + the yami shell).
 
