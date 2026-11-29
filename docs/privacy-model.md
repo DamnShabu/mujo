@@ -1,61 +1,68 @@
-# Privacy & Metadata Minimization Model
+# Privacy and metadata minimization
 
-This document describes what network traffic and identifiers leave a mujō machine, how DNS, VPN, search, and updates are wired, and how logs and crash dumps are kept from leaking local secrets.
+This document explains what network traffic and identifiers leave a mujō machine, how DNS, VPN, search, and updates are wired, and how logs and crash dumps are kept from leaking local secrets.
 
-## 1. Philosophy: Minimal Unique Entropy
+## At a glance
 
-Mujō aims to **minimize unique entropy** rather than spoof aggressively. Spoofing unusual values (or rotating MAC addresses on every wired connection) often makes a device stand out more on a network while breaking DHCP reservations. Instead, mujō suppresses unnecessary broadcasts and identifiers — hostnames in DHCP, LLMNR/mDNS, and MAC-derived IPv6 interface IDs (`nixos/security/privacy.nix`).
+- **Minimal unique entropy:** mujō suppresses DHCP hostnames, LLMNR, mDNS, and MAC-derived IPv6 IDs instead of spoofing unusual identifiers that stand out or break local networks.
+- **Mullvad kill switch:** All internet traffic routes through Mullvad with lockdown mode enabled, while LAN access stays open for local services.
+- **Local search proxy:** The `pi` agent searches the web through a socket-activated local SearXNG container that stops after 10 minutes of idle time.
+- **No secret-leaking logs:** Journal size is capped at 200 MB, `sudo` skips I/O transcripts, and persistent core dumps are disabled.
 
-On `main`, networking uses `systemd-networkd` over wired Ethernet (`nixos/hosts/main/_networking.nix`). Because `networkd` has no per-network `stable` MAC policy, the wired NIC uses its factory MAC on the local LAN; the NetworkManager `stable` / `stable-ssid` rules in `nixos/security/privacy.nix` are present only for hosts that enable `networking.networkmanager.enable`.
+## Minimal unique entropy
 
-## 2. What Leaves the Machine
+mujō aims to minimize unique entropy rather than spoof aggressively. Rotating MAC addresses on every wired connection or spoofing unusual values often makes a device stand out more on a network while breaking DHCP reservations. Instead, mujō suppresses unnecessary broadcasts and identifiers: hostnames in DHCP, LLMNR, mDNS, and MAC-derived IPv6 interface IDs.
+
+On `main`, networking uses `systemd-networkd` over wired Ethernet. Because `networkd` has no per-network `stable` MAC policy, the wired NIC uses its factory MAC on the local LAN; NetworkManager `stable` and `stable-ssid` MAC rules are configured only for hosts that enable NetworkManager.
+
+## What leaves the machine
 
 ```mermaid
 flowchart LR
-    subgraph Host["Mujō Host"]
-        Apps["Apps & Brave Origin"]
-        Pi["pi coding agent\n(apps/pi.nix)"]
-        Searx["SearXNG podman\n127.0.0.1:8888"]
-        Flatpak["flatpak-update timer\n(weekly)"]
-        Resolved["systemd-resolved\n(LLMNR/mDNS off)"]
-    end
-
-    VPN["Mullvad Tunnel\n(lockdown_mode = true,\nad/tracker/malware DNS block)"]
-
-    Apps --> VPN
-    Pi -->|"prompts & code"| VPN
-    Pi -->|"web_search"| Searx
-    Searx -->|"pasta --no-map-gw"| VPN
-    Flatpak --> VPN
-    Resolved --> VPN
-
-    VPN -->|"relays & Mullvad DNS"| Net["Internet"]
-    VPN -->|"model APIs"| Vendors["Model Vendors"]
-    VPN -->|"metasearch"| Search["Upstream Engines"]
-    VPN -->|"runtimes & Mesa"| Flathub["dl.flathub.org"]
+    Apps["Apps and browser"] --> VPN["Mullvad tunnel"]
+    Pi["pi coding agent"] --> VPN
+    Pi --> Searx["Local SearXNG"]
+    Searx --> VPN
+    Flatpak["Flatpak updater"] --> VPN
+    VPN --> Net["Internet and DNS"]
+    VPN --> Vendors["Model vendors"]
+    VPN --> Search["Search engines"]
 ```
 
-- **Mullvad VPN (`nixos/services/mullvad.nix`):** Configured with `auto_connect = true` and `lockdown_mode = true` (kill switch: no internet traffic leaves outside the tunnel even when disconnected or with the daemon stopped). `allow_lan = true` stays on for local Moonlight and LAN Minecraft.
-- **DNS (`nixos/security/privacy.nix`, `nixos/services/mullvad.nix`):** While Mullvad is active, the Mullvad daemon manages DNS and enables `block_ads`, `block_trackers`, and `block_malware`. `security.mujo.privacy.dnsOverTls` defaults to `false` so `systemd-resolved` does not conflict with Mullvad during tunnel transitions. `LLMNR` and `MulticastDNS` are disabled (`no`).
-- **SearXNG (`nixos/services/searxng.nix`):** `pi`'s `web_search` tool (`nixos/apps/pi-searxng-search.ts`) queries a socket-activated rootless Podman SearXNG instance on `127.0.0.1:8888` (`--network pasta:--no-map-gw`, stopping after 10 idle minutes). Queries still leave the machine to upstream search engines through Mullvad; Wikipedia, Wikidata, and OSM engines stay disabled so no `contact_url` User-Agent is sent.
-- **Flatpak & Nix updates (`nixos/apps/flatpak.nix`):** `nix-flatpak` runs a weekly auto-update timer against `dl.flathub.org` to keep apps, runtimes, and Mesa GL extensions current. Nix itself sends no usage telemetry; system rebuilds fetch closures from configured substituters.
-- **Telemetry & AI tools (`nixos/apps/pi.nix`, `nixos/hosts/main/_hardware-and-services.nix`):** `geoclue2` is disabled. There is no global analytics opt-out variable, and `pi` sends prompts and code to its configured model vendors — treat agent sessions as attributable. `brave-origin` (`nixos/apps/brave-origin.nix`) is installed without a declaratively managed profile or sandbox.
+- **Mullvad VPN:** Configured with auto-connect and lockdown mode (a kill switch that blocks internet traffic outside the tunnel even when disconnected or with the daemon stopped). LAN access stays enabled for local Moonlight streaming and LAN Minecraft.
+- **DNS:** While Mullvad is active, the Mullvad daemon manages DNS and blocks ads, trackers, and malware. DNS-over-TLS in `systemd-resolved` defaults to off so it does not conflict with Mullvad during tunnel transitions. LLMNR and MulticastDNS are disabled.
+- **SearXNG:** The `pi` agent's `web_search` tool queries a socket-activated rootless Podman SearXNG instance on `127.0.0.1:8888` (isolated with `pasta --no-map-gw`, stopping after 10 idle minutes). Queries still leave the machine to upstream search engines through Mullvad; Wikipedia, Wikidata, and OSM engines stay disabled so no `contact_url` User-Agent is sent.
+- **Flatpak and Nix updates:** A weekly Flatpak timer updates apps, runtimes, and Mesa GL extensions from `dl.flathub.org`. Nix itself sends no usage telemetry; system rebuilds fetch closures from configured substituters.
+- **Telemetry and AI tools:** `geoclue2` is disabled. There is no global analytics opt-out variable, and `pi` sends prompts and code to its configured model vendors, so treat agent sessions as attributable. Brave (`brave-origin`) is installed without a declaratively managed profile or sandbox.
 
-## 3. Network-Layer Controls (`nixos/security/privacy.nix`)
+## Network-layer controls
 
-| Control | Active on `main` (`networkd`) | Setting |
+| Control | Active on `main` | Behavior |
 |---|---|---|
-| DHCP hostname | Yes | `dhcpV4Config.SendHostname = false`, `dhcpV6Config.SendHostname = false` |
-| IPv6 temporary addresses | Yes | `networking.tempAddresses = "default"`, `IPv6PrivacyExtensions = "yes"` |
-| IPv6 interface IDs | Yes | `addr_gen_mode = 2` (RFC 7217), `IPv6LinkLocalAddressGenerationMode = "stable-privacy"`, `Token = "prefixstable"` |
-| LLMNR & mDNS | Yes | `services.resolved.settings.Resolve`: `LLMNR = "no"`, `MulticastDNS = "no"` |
-| DNS-over-TLS | Off by default | `security.mujo.privacy.dnsOverTls = false` (enable only without Mullvad) |
-| NM MAC & connectivity | Inactive (`networkmanager.enable = false`) | `wifi.macAddress = "stable-ssid"`, `ethernet.macAddress = "stable"`, `[connectivity] enabled=false` |
+| DHCP hostname | Yes | Suppressed on IPv4 and IPv6 |
+| IPv6 temporary addresses | Yes | Enabled via `tempAddresses` and privacy extensions |
+| IPv6 interface IDs | Yes | RFC 7217 `stable-privacy` instead of MAC-derived IDs |
+| LLMNR and mDNS | Yes | Disabled in `systemd-resolved` |
+| DNS-over-TLS | Off by default | Enable only on hosts without Mullvad |
+| NetworkManager MAC and connectivity | Inactive | `stable` / `stable-ssid` MACs and connectivity checks off when NM is enabled |
 
-## 4. Logs, Sudo, and Crash Dumps
+## Logs, sudo, and crash dumps
 
-To keep decrypted secrets out of unencrypted `/persist/system` logs:
+Unencrypted `/persist/system` logs must not capture decrypted secrets:
 
-- **Bounded journal:** `services.journald.settings.Journal.SystemMaxUse = "200M"` (`nixos/hosts/main/_hardware-and-services.nix`).
-- **No sudo I/O transcripts:** `nixos/security/users.nix` omits `log_input` and `log_output` so passwords or tokens entered under `sudo` are never written to `/var/log/sudo-io`.
-- **No persistent core dumps:** `nixos/security/storage.nix` sets `Storage = "none"` on `systemd-coredump` and PAM hard `core = 0`.
+- **Bounded journal:** `journald` is capped at 200 MB (`SystemMaxUse = "200M"`).
+- **No sudo I/O transcripts:** `sudo` omits `log_input` and `log_output` so passwords or tokens entered under `sudo` are never written to `/var/log/sudo-io`.
+- **No persistent core dumps:** `systemd-coredump` uses `Storage = "none"` and PAM sets hard `core = 0`.
+
+## Reference
+
+| Area | Source | Settings |
+|---|---|---|
+| Network privacy | `nixos/security/privacy.nix` | `SendHostname = false`, `tempAddresses = "default"`, `IPv6PrivacyExtensions = "yes"`, `addr_gen_mode = 2`, `LLMNR = "no"`, `MulticastDNS = "no"`, `security.mujo.privacy.dnsOverTls = false` |
+| Wired networking | `nixos/hosts/main/_networking.nix` | `systemd-networkd` configuration for `main` |
+| Mullvad VPN | `nixos/services/mullvad.nix` | `auto_connect = true`, `lockdown_mode = true`, `allow_lan = true`, `block_ads`, `block_trackers`, `block_malware` |
+| SearXNG search | `nixos/services/searxng.nix`, `nixos/apps/pi-searxng-search.ts` | Rootless Podman on `127.0.0.1:8888`, `--network pasta:--no-map-gw`, 10 min idle stop |
+| Flatpak updates | `nixos/apps/flatpak.nix` | Weekly `nix-flatpak` update timer against `dl.flathub.org` |
+| AI tools and browser | `nixos/apps/pi.nix`, `nixos/apps/brave-origin.nix` | `pi` agent config and `brave-origin` package |
+| Journal and geolocation | `nixos/hosts/main/_hardware-and-services.nix` | `SystemMaxUse = "200M"`, `geoclue2` disabled |
+| Sudo and core dumps | `nixos/security/users.nix`, `nixos/security/storage.nix` | No `log_input`/`log_output`, `Storage = "none"`, PAM hard `core = 0` |

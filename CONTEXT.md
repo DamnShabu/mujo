@@ -1,20 +1,45 @@
-# mujō Domain Glossary
+# Glossary
 
-mujō is a personal, impermanent, hardened NixOS desktop running the yami shell on Niri, with user data on a LUKS2 volume opened at the lock screen.
+This glossary defines the core terms, subsystems, and Nix conventions used across the mujō repository. Use it as a quick reference when reading the architecture guides or editing modules.
 
-| Term | Definition |
+## At a glance
+
+- **Alphabetical index:** Covers 14 repository-specific terms across storage, boot, session, and flake structure.
+- **Linked definitions:** Each entry gives a one-sentence definition and links to the guide that covers it in detail.
+
+## Terms
+
+| Term | Definition | Guide |
+| :--- | :--- | :--- |
+| **data volume** | The LUKS2-encrypted LVM logical volume `btrfs_vg/data` that holds user data and cache, remaining closed at boot until `mujo-data-unlock` opens it at the yami lock screen. | [storage model](docs/storage-model.md) |
+| **generic host** | The installer target configuration (`nixosConfigurations.generic`) combining `hostCommon` with machine-specific installer output and `iwd` Wi-Fi. | [repository guide](docs/repo-guide.md) |
+| **guest** | A throwaway unprivileged account (`uid 1001`, no password, not in `wheel`) launched from the yami lock screen whose home directory is wiped on logout. | [storage model](docs/storage-model.md) |
+| **hjem** | The home-level file manager (`feel-co/hjem`) used in place of `home-manager`. | [repository guide](docs/repo-guide.md) |
+| **hostCommon** | The shared NixOS module imported by both the `main` and `generic` host configurations. | [repository guide](docs/repo-guide.md) |
+| **hostMain** | The primary workstation configuration (`nixosConfigurations.main`) combining `hostCommon` with GPU, hardware, `tryx`, and virtualization modules. | [repository guide](docs/repo-guide.md) |
+| **importTree** | The custom `flake.nix` helper built on `lib.fileset.fileFilter` that auto-imports `.nix` files under `nixos/` and `modules/wrappers/` unless prefixed with `_`. | [repository guide](docs/repo-guide.md) |
+| **lanzaboote** | The UEFI Secure Boot loader that signs the kernel, initrd, and EFI stub using keys stored on the data volume and managed with `mujo-secureboot`. | [physical security](docs/physical-security.md) |
+| **mujo-sentry** | A background daemon that scores anomalous input or wrong passwords while locked with the data key in RAM, wiping the key at threshold and suspending after 10 minutes idle. | [physical security](docs/physical-security.md) |
+| **plain persistence** | Unencrypted user state under `/persist/userplain` reserved strictly for what the session needs before unlock, such as yami's look and the welcome mark. | [storage model](docs/storage-model.md) |
+| **store-verify** | An offline store tamper check where `mujo-store-sign` signs bootable closures at install time and `mujo-store-verify` verifies the booted closure in initrd when `store-verify.pub` is present. | [physical security](docs/physical-security.md) |
+| **system persistence** | Unencrypted system state under `/persist/system` that survives `tmpfs` root wipes on reboot. | [storage model](docs/storage-model.md) |
+| **user data / user cache** | Encrypted user state under `/persist/userdata` and `/persist/usercache` that is bind-mounted into `/home/user` only after the data volume is unlocked. | [storage model](docs/storage-model.md) |
+| **yami** | The Wayland desktop shell (`github:Trendorin/yami`) that also provides the lock screen patched to unlock the data volume. | [repository guide](docs/repo-guide.md) |
+
+## Reference
+
+For the full reading guide and architecture overview, see the [documentation index](docs/README.md).
+
+<details>
+<summary>Source locations for glossary terms</summary>
+
+| Term | Primary source |
 | :--- | :--- |
-| **data volume** | The LUKS2-encrypted LVM logical volume `btrfs_vg/data` (`nixos/hosts/main/disko.nix`) holding `/persist/userdata` and `/persist/usercache`. Boot never opens it; `mujo-data-unlock` opens it when you unlock at the yami lock screen (`nixos/security/data-lock.nix`). |
-| **plain persistence** | Unencrypted user state under `/persist/userplain` (`persistence.plain.directories` in `nixos/core/impermanence.nix`), reserved strictly for what the session needs before unlock (e.g. yami's look and the welcome mark). |
-| **system persistence** | Unencrypted system state under `/persist/system` (`persistence.directories` and `persistence.files`), surviving `tmpfs` root wipes on reboot (`nixos/core/impermanence.nix`). |
-| **user data / user cache** | Encrypted user state under `/persist/userdata` (`persistence.data`) and `/persist/usercache` (`persistence.cache`), bind-mounted into `/home/user` only after the data volume is unlocked (`nixos/security/data-lock.nix`). |
-| **hostCommon** | Shared NixOS module (`nixos/hosts/main/configuration.nix`) imported by both `main` and `generic` hosts. |
-| **hostMain** | Primary workstation configuration (`nixosConfigurations.main`), combining `hostCommon` with `_gpu.nix`, `_main-hardware.nix`, `tryx`, and `virt`. |
-| **generic host** | Installer target configuration (`nixosConfigurations.generic` in `nixos/hosts/generic/configuration.nix`), combining `hostCommon` with installer-generated `_machine.nix` and `iwd` Wi-Fi. |
-| **yami** | The Wayland desktop shell (`nixos/desktop/yami.nix`, `github:Trendorin/yami`), which also provides the lock screen patched (`yami-data-unlock.patch`) to unlock the data volume. |
-| **guest** | Throwaway unprivileged account (`uid 1001`, no password, not in `wheel`) launched from yami's lock screen; its home is wiped on logout (`nixos/security/data-lock.nix`). |
-| **mujo-sentry** | Background daemon (`nixos/security/sentry/sentry.nix`) that scores anomalous input or wrong passwords while locked with the data key in RAM, wiping the key at threshold and suspending after 10 minutes idle. |
-| **store-verify** | Offline store tamper check (`nixos/security/store-verify.nix`): `mujo-store-sign` hashes and signs bootable closures at install time, and `mujo-store-verify` checks the booted closure in initrd when `store-verify.pub` is present. |
-| **lanzaboote** | UEFI Secure Boot loader (`nixos/hosts/main/_boot.nix`) signing kernel/initrd/stub with keys stored on the data volume (`/var/lib/sbctl`); managed via `mujo-secureboot` (`nixos/security/boot.nix`). |
-| **hjem** | Home-level file manager (`nixos/core/hjem.nix`, `feel-co/hjem`) used instead of `home-manager`. |
-| **importTree** | Custom `flake.nix` helper (`lib.fileset.fileFilter`) that auto-imports `.nix` files under `nixos/` and `modules/wrappers/` unless prefixed with `_`. |
+| `data volume`, `guest`, `user data / user cache` | `nixos/hosts/main/disko.nix`, `nixos/security/data-lock.nix` |
+| `plain persistence`, `system persistence` | `nixos/core/impermanence.nix` |
+| `hostCommon`, `hostMain`, `generic host` | `nixos/hosts/main/configuration.nix`, `nixos/hosts/generic/configuration.nix` |
+| `hjem`, `importTree` | `nixos/core/hjem.nix`, `flake.nix` |
+| `lanzaboote`, `mujo-sentry`, `store-verify` | `nixos/hosts/main/_boot.nix`, `nixos/security/boot.nix`, `nixos/security/sentry/sentry.nix`, `nixos/security/store-verify.nix` |
+| `yami` | `nixos/desktop/yami.nix` |
+
+</details>
