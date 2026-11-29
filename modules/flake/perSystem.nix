@@ -57,7 +57,7 @@
       # script (README: curl); it fetches this in the background.
       packages.install-tools = pkgs.buildEnv {
         name = "mujo-install-tools";
-        paths = with pkgs; [inputs.disko.packages.${system}.disko sbctl jq openssl git mkpasswd];
+        paths = with pkgs; [inputs.disko.packages.${system}.disko sbctl jq openssl gitMinimal mkpasswd];
       };
 
       packages.install = pkgs.writeShellApplication {
