@@ -40,6 +40,10 @@ Accept the `mujo-cache` substituter prompt to skip building. `-- --demo` runs th
 - [nix-flatpak](https://github.com/gmodena/nix-flatpak): Flatpak apps
 - [flake-parts](https://github.com/hercules-ci/flake-parts), [treefmt-nix](https://github.com/numtide/treefmt-nix), [git-hooks.nix](https://github.com/cachix/git-hooks.nix): flake structure, formatting, pre-commit
 
+## Support
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/damnshabu)
+
 ## More
 
 See [docs/README.md](docs/README.md) for the architecture, security model, repository guide, and development docs.
