@@ -1,3 +1,5 @@
+<a href="https://ko-fi.com/damnshabu"><img align="right" src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi"></a>
+
 # mujō
 
 A NixOS desktop (Niri + the yami shell).
@@ -39,10 +41,6 @@ Accept the `mujo-cache` substituter prompt to skip building. `-- --demo` runs th
 - [nix-wrapper-modules](https://github.com/BirdeeHub/nix-wrapper-modules): wrapped, preconfigured programs
 - [nix-flatpak](https://github.com/gmodena/nix-flatpak): Flatpak apps
 - [flake-parts](https://github.com/hercules-ci/flake-parts), [treefmt-nix](https://github.com/numtide/treefmt-nix), [git-hooks.nix](https://github.com/cachix/git-hooks.nix): flake structure, formatting, pre-commit
-
-## Support
-
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/damnshabu)
 
 ## More
 
