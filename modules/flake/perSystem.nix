@@ -54,7 +54,7 @@
 
       # The script refuses anything but x86_64 itself (preflight).
       # What a stock NixOS live USB lacks for install.sh when it runs as a plain
-      # script (README: curl); it fetches this in the background.
+      # script (installer/flake.nix); it fetches this in the background.
       packages.install-tools = pkgs.buildEnv {
         name = "mujo-install-tools";
         paths = with pkgs; [inputs.disko.packages.${system}.disko sbctl jq openssl gitMinimal mkpasswd];
