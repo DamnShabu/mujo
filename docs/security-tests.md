@@ -1,90 +1,85 @@
-# Mujo Security Test Specification & Red-Team Assertions
+# Security Test Suite
 
-This document defines the automated test suite, red-team violation tests, and physical extraction verification procedures for Mujo.
+This document describes mujō's live-system security tests, throwaway VM tests, offline self-checks, and how to run and interpret them.
 
----
+```mermaid
+flowchart LR
+  Offline["Offline self-checks (no running host)"] --> Live["Live suite: tests/run-all-tests.sh (running host)"]
+  Live --> VM["VM suite: tests/vm/ (fresh disko install in QEMU)"]
+```
 
-## 1. Automated Security Test Matrix
+## 1. Security Test Matrix
 
-The test suite validates that system boundaries cannot be breached under adverse conditions:
+Every live-system test probes the **running system**, never the flake configuration (`tests/lib.sh`). If you edit a module and have not rebuilt yet, the corresponding check fails until you apply the change.
 
-| Test Identifier | Category | Action / Attack Attempt | Expected Result |
+| ID | Category | What Is Tested | Expected Result |
 |---|---|---|---|
-| `SEC-001` | **Kernel Hardening** | Unprivileged process attempts `ptrace` attach on peer process or system service. | **DENIED** (`EPERM` / `yama.ptrace_scope`) |
-| `SEC-002` | **Kernel BPF** | Unprivileged process attempts to load eBPF probe or socket filter. | **DENIED** (`unprivileged_bpf_disabled = 1`) |
-| `SEC-003` | **Storage Isolation** | Scan persistent storage (`/persist`, `/nix`) for known plaintext secret canary tokens. | **ZERO CANARIES FOUND** |
-| `SEC-004` | *Retired* | Vault permissions; the file-backed vault was replaced by the LUKS2 data volume (`tests/vm/gui-data-lock.sh`). | — |
-| `SEC-005` | *Retired* | MicroVM boundary; the quarantine domain was removed. | — |
-| `SEC-006` | **Swap Leakage** | Memory containing secret tokens flushed to swap; swap inspected offline. | **NO PLAINTEXT FOUND** (`zram` or LUKS2 data swapfile) |
-| `SEC-007` | **Crash Dumps** | Process containing sensitive key terminates abnormally via SIGSEGV. | **NO CORE DUMP WRITTEN TO DISK** |
-| `SEC-008` | **Network Spoofing** | Inbound spoofed packet or ICMP redirect sent to host interface. | **DROPPED** (`rp_filter = 1`, `accept_redirects = 0`) |
-| `SEC-009` | *Retired* | Update trust reset; the trust engine was removed. | — |
-| `SEC-010` | *Retired* | Native sandbox containment; the sandbox was removed. | — |
-| `SEC-011` | **Recovery Lockout** | Emergency boot target invoked without password. | **PASSWORD PROMPT ENFORCED** (`sulogin`) |
+| `SEC-001` | **Kernel Hardening** | Unprivileged `ptrace` attach, `kptr_restrict`, `dmesg_restrict` | Denied (`yama.ptrace_scope`, sysctls) |
+| `SEC-002` | **Kernel BPF** | Unprivileged eBPF load and JIT hardening | Denied (`unprivileged_bpf_disabled = 1`) |
+| `SEC-006` | **Swap Leakage** | Active swap devices and `boot.resumeDevice` | Only `zram`, `dm-crypt`, or `data-sleep.nix` swapfile; no hibernation |
+| `SEC-007` | **Crash Dumps** | `systemd-coredump` configuration and `/persist` scan | `Storage=none`; no core files on disk |
+| `SEC-008` | **Network & Firewall** | `nixos-fw` rules, Mullvad killswitch, DNS leaks, anti-spoofing sysctls | Spoofed packets dropped; allowlist enforced |
+| `SEC-009` | **Physical Extraction** | `/tmp` on `tmpfs`, `/run/mujo-store-verify`, deep persist scan | No canary or tampered store paths |
+| `SEC-011` | **Recovery Lockout** | `sulogin`, no `SYSTEMD_SULOGIN_FORCE`, Secure Boot enforcement | Password prompt enforced; unsigned boot rejected |
+| `HW-001` | **GPU Stack** | Driver, firmware, Resizable BAR, IOMMU policy, boot hangs/resets | Active `amdgpu` with zero hangs/resets |
+| — | **Red-Team Boundaries** | Kernel boundary attacks, uid 1000/1001 privileges, VM escape | Every attack denied |
 
----
+## 2. Running the Tests and Reading Results
 
-## 2. Physical Extraction Test Procedure (Offline Storage Analysis)
+Run the full live-system suite against the currently booted host:
 
-This test procedure verifies that removing the physical NVMe drive yields no sensitive user data.
-
-```
-                    PHYSICAL EXTRACTION VERIFICATION FLOW
-
-  1. Boot Mujo & Authenticate
-             │
-  2. Write Canary Token ("SECRET_CANARY_HEX_987654321") to /tmp
-             │
-  3. Perform Normal Operations & Clean Shutdown
-             │
-  4. Physically Mount SSD on External Forensic Analysis System
-             │
-  5. Search Entire Storage Medium for Canary Token:
-     • Partition Table & ESP
-     • Btrfs /root (unused), /nix, /persist
-     • Unused 16G Swap Partition (active swap is zram + LUKS2 swapfile while open)
-     • Btrfs Snapshot Blocks & Free Space
-             │
-  6. Assert:
-     ✓ 0 instances of Canary Token in persistent unencrypted blocks
-     ✓ Root is empty / wiped
+```bash
+bash tests/run-all-tests.sh
 ```
 
----
+To run an individual script, invoke it directly (for example, `bash tests/hardware/test-gpu.sh`). `tests/physical/test-physical-extraction.sh` skips the full sweep of `/persist` unless you opt in with `MUJO_DEEP_SCAN=1`.
+
+Results come from `tests/lib.sh`:
+
+- **PASS**: The invariant was directly observed on the running system.
+- **FAIL**: The boundary failed, a sysctl or mount did not match, or a red-team attack succeeded. Rebuild and re-run if you just changed the config.
+- **SKIP**: A prerequisite for the check could not be observed (for example, an unreadable `/proc/sys` key when run unprivileged, or no running session VM for `test-vm-escape.sh`).
+
+### Red-Team Polarity
+
+In `tests/redteam/` and `tests/vm/gui-attack.sh`, checks execute attacks from an unprivileged or external position, so the polarity is inverted: a command that **succeeds** is a `FAIL`, a blocked attack is a `PASS`, and an untestable boundary reports `SKIP`.
 
 ## 3. Suite Layout
 
-`bash tests/run-all-tests.sh` runs the live-system suite below (every entry
-except `tests/vm/*` and the offline self-checks). Each live-system file probes
-the **running system**, never the flake, so the suite is red until the
-configuration has been applied — a check that cannot fail is not a check.
+`bash tests/run-all-tests.sh` runs every live-system script below (all directories under `tests/` except `tests/vm/`).
 
-| Path | ID | What it attacks |
+| Path | ID | What It Checks |
 |---|---|---|
-| `tests/security/test-kernel-hardening.sh` | SEC-001/002 | ptrace scope, BPF, kernel surface sysctls, heap auto-init actually on, no `SYSTEMD_SULOGIN_FORCE` |
-| `tests/security/test-vulnerability-scan.sh` | — | `vulnix` finds no unhandled CVE in the system closure |
-| `tests/storage/test-swap-leakage.sh` | SEC-006/007 | active swap is `zram`, `/persist/usercache/swapfile` (`data-sleep.nix`), or `dm-crypt`; `resume=` unset; `Storage=none` and no core dumps on `/persist` |
-| `tests/network/test-firewall-rules.sh` | SEC-008 | inbound iptables/ip6tables `nixos-fw` allowlist & default refuse, Mullvad killswitch/status, DNS leak check, anti-spoofing sysctls |
-| `tests/physical/test-physical-extraction.sh` | SEC-003 | `/tmp` is `tmpfs`, opt-in deep sweep (`MUJO_DEEP_SCAN=1`) of persistent roots, and boot-time `/run/mujo-store-verify` result |
-| `tests/recovery/test-recovery-bypass.sh` | SEC-011 | unauthenticated recovery, boot tampering, hibernation, Secure Boot enforcement |
-| `tests/redteam/test-boundary-violations.sh` | — | kernel boundary attacks (`kexec_load_disabled`, unprivileged `dmesg`), every expected result DENIED |
-| `tests/redteam/test-privilege.sh` | — | local privilege boundaries: uid 1000/1001 groups, setuid/setgid inventory, `sudo -n`, `polkit` rules, Mullvad socket |
-| `tests/redteam/test-vm-escape.sh` | — | session VM containment (`virt.nix`): QEMU and `virgl_render_server` seccomp/namespaces/caps, `/dev` and `$HOME` limits, no TCP console, guest cannot reach host loopback |
-| `tests/hardware/test-gpu.sh` | HW-001 | the GPU stack of `nixos/hosts/main/_gpu.nix`: driver, firmware, Resizable BAR, slot width, IOMMU policy, and no hangs or resets this boot |
-| `tests/vm/run.sh` | — | the storage model itself: installs the host config onto real disko-formatted disks in a throwaway VM |
-| `tests/vm/gui.sh` | — | boots the throwaway disko VM with off-screen virtio-gpu (VNC, QMP, serial) for the VM checks below |
-| `tests/vm/gui-data-lock.sh` | — | end-to-end lock screen, guest isolation and reboot wipe, `data-sleep.nix` suspend key wipe and wake resume, `mujo-sentry` hot-plug input key wipe, and logout close |
-| `tests/vm/passwd-sync.sh` | — | `passwd` re-keys the data volume and `/persist/passwd` only while open, keeping token slots |
+| `tests/security/test-kernel-hardening.sh` | SEC-001/002 | `ptrace` scope, BPF restrictions, kernel sysctls, heap auto-init, no `SYSTEMD_SULOGIN_FORCE` |
+| `tests/security/test-vulnerability-scan.sh` | — | `vulnix` finds no unhandled CVEs in the system closure |
+| `tests/storage/test-swap-leakage.sh` | SEC-006/007 | Active swap is `zram`, `/persist/usercache/swapfile`, or `dm-crypt`; `resume=` unset; `Storage=none`; no core dumps on `/persist` |
+| `tests/network/test-firewall-rules.sh` | SEC-008 | `nixos-fw` allowlist, Mullvad killswitch/status, DNS leak check, anti-spoofing sysctls |
+| `tests/physical/test-physical-extraction.sh` | SEC-009 | `/tmp` is `tmpfs`, `/run/mujo-store-verify` status, opt-in deep sweep (`MUJO_DEEP_SCAN=1`) |
+| `tests/recovery/test-recovery-bypass.sh` | SEC-011 | Authenticated recovery (`sulogin`), boot tampering, hibernation disabled, Secure Boot enforcement |
+| `tests/redteam/test-boundary-violations.sh` | — | Kernel boundary attacks (`kexec_load_disabled`, unprivileged `dmesg`) |
+| `tests/redteam/test-privilege.sh` | — | Local privilege boundaries: uid 1000/1001 groups, setuid/setgid inventory, `sudo -n`, `polkit`, Mullvad socket |
+| `tests/redteam/test-vm-escape.sh` | — | Session VM containment (`nixos/apps/virt.nix`): QEMU/virgl seccomp, namespaces, caps, `/dev` and `$HOME` limits, no TCP console or host loopback access |
+| `tests/hardware/test-gpu.sh` | HW-001 | GPU stack (`nixos/hosts/main/_gpu.nix`): driver, firmware, Resizable BAR, slot width, IOMMU policy, no hangs or resets |
 
-### Offline self-checks
+### Throwaway VM Suite (`tests/vm/`)
 
-| Path | What it checks |
+These scripts build and boot `nixosConfigurations.main` on real disko-formatted temporary qcow2 disks in QEMU:
+
+| Path | What It Tests |
 |---|---|
-| `nixos/security/sentry/check.py` | `mujo-sentry` `Scorer` (`python3 nixos/security/sentry/check.py`): human typing/mouse stay below threshold; injectors, steady scripts, a new input device plugged in, 3 wrong passwords, and jigglers trip |
-| `nixos/security/store-verify-check.sh` | `store-verify.nix` (`bash nixos/security/store-verify-check.sh`): signs `nixosConfigurations.main` toplevel and runs `mujo-store-verify` in a `bwrap` initrd layout against clean and tampered store/manifest/key copies |
+| `tests/vm/run.sh` | Boots a freshly formatted host install with serial root autologin |
+| `tests/vm/gui.sh` | Boots the disko VM with off-screen `virtio-gpu` (`qmp`, `serial`, and `vnc` sockets in `DIR`) |
+| `tests/vm/gui-data-lock.sh` | End-to-end lock screen unlock, guest isolation and reboot wipe, `data-sleep.nix` suspend/wake, `mujo-sentry` hotplug wipe, and logout close |
+| `tests/vm/gui-attack.sh` | Red-team attacks over VNC, QMP USB hotplug, and the guest account against a locked VM |
+| `tests/vm/passwd-sync.sh` | `passwd` re-keying `/persist/passwd` and LUKS2 `data` only while open, preserving token slots |
+| `tests/vm/redteam.sh` | Boots `gui.sh` with a random unknown password and no serial autologin |
+| `tests/vm/install.sh` | End-to-end `mujo-install` TUI installer test in QEMU (UEFI by default, `BIOS=1` for legacy BIOS) |
 
-### On the red-team suite
+### Offline Self-Checks
 
-Its checks are attacks, so the polarity is inverted: a command that *succeeds*
-is a failure. A boundary that cannot be tested reports SKIP; a boundary that
-was crossed never does.
+These run without a booted target host:
+
+| Path | Command | What It Checks |
+|---|---|---|
+| `nixos/security/sentry/check.py` | `python3 nixos/security/sentry/check.py` | `mujo-sentry` scorer: normal typing/mouse pass; injectors, jigglers, wrong passwords, and new input devices trip |
+| `nixos/security/store-verify-check.sh` | `bash nixos/security/store-verify-check.sh` | Signs `nixosConfigurations.main` and runs `mujo-store-verify` in a `bwrap` initrd against clean and tampered copies |

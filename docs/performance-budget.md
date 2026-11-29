@@ -1,46 +1,29 @@
-# Mujo Performance Budget & Engineering Standards
+# Performance Budget & Tunings
 
-Security must not degrade the system to the point of user frustration or workflow friction. This document specifies the hard performance limits, optimization strategies, and benchmarking criteria for Mujo.
+This document records the performance-oriented choices in mujō and notes which limits are enforced or tested in code versus what is not automatically benchmarked.
 
----
+## 1. Design Approach
 
-## 1. Mujo Performance Budget Matrix
+Mujō avoids continuous background file scanners and heavy kernel allocator debugging paths that penalize every allocation or I/O path, preferring namespace isolation (`flatpak.nix`, `virt.nix`) and targeted sysctl hardening (`kernel.nix`).
 
-All security subsystems must operate within the following performance envelope compared to a non-hardened baseline:
+## 2. Configured Tunings & Assertions
 
-```
-                  MUJO PERFORMANCE BUDGET ENVELOPE
+Only parameters and assertions present in the repository are listed below:
 
-Workload Domain          Allowed Overhead       Acceptance Threshold
-──────────────────────────────────────────────────────────────────
-Normal Desktop UI            < 5%              PASS (Imperceptible)
-Native Applications          < 5%              PASS (Instant response)
-Gaming Workloads             < 5%              PASS (Native FPS target)
-GPU Workloads                < 5%              PASS (Hardware accelerated)
-Storage / NVMe I/O           < 10%             PASS (High throughput)
-Build / Nix Compiles         < 15%             PASS (Bounded build cost)
-──────────────────────────────────────────────────────────────────
-HARD LIMIT: Workload regression > 15% across any domain = FAIL
-```
+| Area | Setting / Assertion | Where | Why |
+|---|---|---|---|
+| **Kernel heap** | `settings.kernel.slab-debug = false` | `nixos/security/mineral.nix` | Disables `slab_debug=FZ` (~1 GB unreclaimable slab at idle and slow-path checks on every allocation) while keeping `slab_nomerge` and `init_on_free=1`. |
+| **Page init** | `page_poison=1` omitted | `nixos/security/kernel.nix` | `page_poison=1` disables `init_on_alloc`/`init_on_free` and adds an extra scan of every allocated page (including `amdgpu` TTM/GTT pages). |
+| **IOMMU** | `dmaProtection = false`, `iommuPassthrough = false` | `nixos/security/devices.nix` | Keeps `intel_iommu=off` by default for boot/GPU stability; `iommu=pt` is available if `dmaProtection` is enabled and I/O measurements require it. |
+| **Memory & zram** | `zramSwap.memoryPercent = 50`, `vm.swappiness = 150`, `vm.page-cluster = 0`, `vm.vfs_cache_pressure = 50`, `vm.dirty_background_ratio = 5`, `vm.dirty_ratio = 10`, `vm.watermark_boost_factor = 0` | `nixos/core/system-preferences.nix`, `nixos/hosts/main/_boot.nix` | Prefers compressing anonymous pages into `zram` over dropping directory/inode and page caches. |
+| **Boot cache** | `warm-page-cache.service` | `nixos/desktop/desktop.nix` | Pre-warms desktop binaries and libraries into page cache at boot. |
+| **GPU** | `ttm.page_pool_size=262144` (1 GiB); asserts Linux ≥ 6.12 and Mesa ≥ 25.0 | `nixos/hosts/main/_gpu.nix` | Caps `amdgpu`'s freed-page TTM pool at 1 GiB (down from half of RAM) and catches kernel/Mesa pins that drop RDNA4 support at build time. |
+| **Storage & Nix** | `noatime,compress=zstd:1` on `/nix` and `/persist`; `/` `tmpfs` `size=25%`; `auto-optimise-store = false` + `nix.optimise.automatic = true` | `nixos/hosts/main/disko.nix`, `nixos/core/system-preferences.nix`, `nixos/core/nix.nix` | Avoids access-time writes and per-build hardlink hashing while keeping store deduplication on a timer. |
+| **Boot wait** | `systemd.network.wait-online.enable = false`, `boot.loader.timeout = 0`, `jitterentropy` `ExecStartPre` cleared | `nixos/hosts/main/_hardware-and-services.nix`, `nixos/hosts/main/_boot.nix`, `nixos/security/mineral.nix` | Removes `network-online` boot stalls (~5.3 s), bootloader menu delay, and `jitterentropy --status` delay (~1 s). |
 
----
+## 3. What Is Measured (and What Is Not)
 
-## 2. Architectural Optimizations
-
-To achieve strong security without exceeding the budget, Mujo employs specific architectural optimizations:
-
-### 2.1 Host & Kernel Efficiency
-- **No Heavy Continuous Scanners**: Avoid signature-based real-time file scanners; enforce security through capability boundaries and isolated namespaces instead.
-- **Selective Sysctl Hardening**: Mitigations are targeted to high-risk attack surfaces (BPF, ptrace, unused protocol/fs module autoloading) without penalizing regular syscall paths; `slab_debug=FZ` is off (`nixos/security/mineral.nix`) and `page_poison=1` is omitted (`nixos/security/kernel.nix`).
-- **ZRAM + High Efficiency Cache**: Directory/inode caches kept over page cache with `vm.vfs_cache_pressure = 50` (62 GiB RAM), zram swap (`50%` RAM; `vm.swappiness = 150`, `vm.page-cluster = 0`), and boot-time page-cache warming (`warm-page-cache.service` in `nixos/desktop/desktop.nix`).
-- **GPU, Storage & Boot Budgets**: `amdgpu` TTM pool capped at 1 GiB (`ttm.page_pool_size=262144` in `nixos/hosts/main/_gpu.nix`), IOMMU off by default (`security.mujo.devices.dmaProtection = false`; `iommuPassthrough` available in `nixos/security/devices.nix`), scheduled `nix.optimise` instead of `auto-optimise-store`, `systemd.network.wait-online.enable = false`, and `/nix` and `/persist` mounted with `noatime,compress=zstd:1`.
-
----
-
-## 3. Benchmarking & Regression Verification
-
-Before introducing new security policies or kernel mitigations, automated benchmarks must be recorded:
-1. **Boot Time**: Measured via `systemd-analyze` and `systemd-analyze blame` (target: < 6s to desktop).
-2. **App Launch Latency**: Measured for cold/warm launches of Brave Origin, the terminal (foot), and the shell (yami).
-3. **Graphics & Compute**: Measured via `glxgears` / `vkmark` / compute benchmarks.
-4. **I/O Throughput**: Measured via `fio` random read/write tests on `/persist` and `/run`.
+- **Measured / asserted in the repo:**
+  - `nix flake check` enforces the Linux ≥ 6.12 and Mesa ≥ 25.0 assertions in `nixos/hosts/main/_gpu.nix`.
+  - `tests/hardware/test-gpu.sh` checks the running host's `amdgpu` driver, firmware, ReBAR, and GPU hangs/resets.
+- **Not automatically measured:** There are no automated overhead percentage limits, boot-time assertions, or `glxgears`/`vkmark`/`fio` benchmark harnesses in `tests/`. When checking changes manually, use `systemd-analyze` / `systemd-analyze blame` for boot time and `nix flake check` wall-clock time for evaluation and build cost.

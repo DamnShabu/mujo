@@ -1,73 +1,84 @@
-# Mujo Threat Model & Security Invariants
+# Threat Model & Security Invariants
 
-This document establishes the adversary profiles, security boundaries, invariants, and non-goals of Mujo.
+This document defines who mujō defends against, what is explicitly out of scope, and which security invariants the configuration enforces.
 
----
+## 1. Core Tradeoff
 
-## 1. Adversary Profiles
+Mujō encrypts user data, not the operating system. The Nix store (`/nix`), system state (`/persist/system`), and `/persist/passwd` remain unencrypted on disk so the machine can boot unattended to a lock screen without a pre-boot passphrase prompt (`nixos/hosts/main/disko.nix`). User data and caches live on a separate LUKS2 volume (`btrfs_vg/data`) that stays closed until the lock screen or a login prompt receives the user's password (`nixos/security/data-lock.nix`).
 
-| Adversary Level | Capabilities | Expected Defense |
+## 2. Trust Boundaries & Attackers
+
+```mermaid
+flowchart TD
+    A1["A1: Casual Physical Attacker\n(SSD extraction, USB, evil maid)"]
+    A2["A2: Untrusted Native App"]
+    A3["A3: Compromised Flatpak / Guest VM"]
+    A4["A4: Malicious Update"]
+    A5["A5: Kernel / Ring-0 Exploit"]
+
+    subgraph B1["Physical & Boot Boundary"]
+        UEFI["UEFI + Secure Boot\n(lanzaboote)"]
+        PlainDisk["Plain /nix & /persist/system\n(initrd store-verify)"]
+        LuksData["LUKS2 btrfs_vg/data\n(closed until unlock)"]
+    end
+
+    subgraph B2["Host & Lock Boundary"]
+        Kernel["Hardened Kernel + tmpfs /"]
+        Lock["yami Lock Screen + mujo-sentry\n(data-lock / data-sleep)"]
+    end
+
+    subgraph B3["Session & Sandbox Boundary"]
+        Native["Native User Session\n(full user access)"]
+        Flatpak["Flatpak bubblewrap\n(per-app overrides)"]
+        VM["QEMU Session VM\n(qemu-jail + passt)"]
+    end
+
+    A1 --> UEFI
+    A1 --> PlainDisk
+    A1 --> LuksData
+    A1 --> Lock
+    A4 --> Native
+    A4 --> Flatpak
+    A5 --> Kernel
+    A2 --> Native
+    A3 --> Flatpak
+    A3 --> VM
+
+    UEFI --> PlainDisk
+    PlainDisk --> Kernel
+    LuksData --> Lock
+    Kernel --> Lock
+    Lock --> Native
+    Native --> Flatpak
+    Native --> VM
+```
+
+## 3. Adversary Profiles
+
+| Adversary | Capabilities | Defense in mujō |
 |---|---|---|
-| **A1: Casual Physical Attacker** | Temporary physical access while powered off or locked (theft, evil maid). Can extract the SSD or boot USB media. | **Data: defended.** User data is LUKS2 with the login password and closed until the lock screen opens it; swap is `zram` (RAM) plus `/persist/usercache/swapfile` on the data volume while open (`nixos/security/data-sleep.nix` freezes user programs there and wipes the volume key with `luksSuspend` on sleep); `/` is tmpfs. While locked with the key in RAM, `mujo-sentry` (`nixos/security/sentry/sentry.nix`) wipes the key on anomalous input, a new input device plugged in, or 3 wrong passwords and suspends after 600 s idle. **System: not defended** — the store and `/persist/system` are plain, so someone who can *write* to the SSD can change the programs that later read the password (and `/persist/passwd` is readable offline). With `store-verify.pub` set (`docs/physical-security.md` §2c), a change to the booted store closure is caught by the signed initrd before anything from the disk runs; the rest of the plain disk is not covered. **Boot chain:** lanzaboote signs every generation, but it is only a barrier once the firmware enforces and has a setup password (`docs/physical-security.md` §2a). |
-| **A2: Malicious / Untrusted Application** | Malicious or compromised third-party code. | **Not defended for native apps**: they run with the user's full access. Flatpaks run in bubblewrap with per-app overrides (`nixos/apps/flatpak.nix`). |
-| **A3: Compromised Sandboxed App** | Flatpak compromised inside its sandbox. | **Flatpak containment**: namespaces and the app's filesystem allowlist; `org.freedesktop.Flatpak` and `org.freedesktop.secrets` are denied where the manifest asked for them. Raw keyboard input is not reachable: the user is not in `input` and OpenRGB's rules no longer grant `uaccess` on input nodes. |
-| **A3 (VM): Compromised Guest VM** | Malicious code inside a session VM (`nixos/apps/virt.nix`). | **QEMU jail & network isolation**: `qemu-jail` wraps QEMU in `bubblewrap` (user/ipc/net/uts/cgroup namespaces, no network, `/dev` restricted to `/dev/kvm` and the render node, `$HOME` restricted to VM dirs) with QEMU seccomp; `passt` runs with `--no-map-gw` (blocks host loopback) and SPICE uses a Unix socket without clipboard or file transfer. |
-| **A4: Malicious Supply-Chain / Update** | Malicious payload in an update. | **Not defended**: an update runs wherever the application ran before. yami (which handles the password) is pinned to a reviewed rev in `flake.nix`. Recovery is a generation rollback. |
-| **A5: Kernel / Ring-0 Exploitation** | Host kernel compromise while the session and keyring are unlocked. | **Non-goal**: commodity hardware cannot keep Ring 0 from unlocked RAM. Mitigations (KASLR, SMAP, SMEP, BPF restrictions, kexec disabled) raise the cost. |
+| **A1: Casual Physical Attacker** | Temporary physical access while powered off, sleeping, or locked; can pull the SSD or plug in USB devices. | **User data defended.** `btrfs_vg/data` is LUKS2-encrypted with the login password and closed at boot (`nixos/security/data-lock.nix`). `/` is `tmpfs` (`nixos/hosts/main/disko.nix`). Suspend freezes user apps to `/persist/usercache/swapfile` on the encrypted volume and wipes the volume key with `luksSuspend` (`nixos/security/data-sleep.nix`). While locked with the key in RAM, `mujo-sentry` (`nixos/security/sentry/sentry.py`) wipes the key on anomalous input timing, mouse jigglers, wrong passwords, or new input devices, and suspends after 600 s idle. **System partially defended:** `/nix` and `/persist/system` are plain, so offline writes can alter system binaries. When `nixos/security/store-verify.pub` is present, the signed initrd (`nixos/security/store-verify.nix`) hashes the booted closure and halts on a `tty1` warning if it changed ([docs/physical-security.md](physical-security.md) §2c). `lanzaboote` signs every generation (`nixos/hosts/main/_boot.nix`), which blocks unsigned boot chains once Secure Boot enforcement and a firmware password are set ([docs/physical-security.md](physical-security.md) §2a). |
+| **A2: Untrusted Native App** | Arbitrary code running directly in the user session. | **Not defended.** Native applications run with the user's full access to unlocked data, sockets, and the session. |
+| **A3: Compromised Flatpak** | Code execution inside a Flatpak sandbox (`nixos/apps/flatpak.nix`). | **Containment.** Flatpaks run in `bubblewrap` with per-app overrides that drop `org.freedesktop.Flatpak` (`flatpak-spawn --host`), `org.freedesktop.secrets` (keyring), and broad home/host filesystem access where not needed. |
+| **A3 (VM): Compromised Guest VM** | Malicious code inside a session VM (`nixos/apps/virt.nix`). | **Jail & network isolation.** `qemu-jail` runs QEMU inside `bubblewrap` (user, ipc, net, uts, and cgroup namespaces; `/dev` limited to `/dev/kvm` and the GPU render node; `$HOME` limited to VM directories) with QEMU seccomp. `passt` runs with `--no-map-gw` (blocking host loopback), and SPICE uses a Unix socket without clipboard or file transfer. |
+| **A4: Malicious Update / Supply-Chain** | Compromised upstream package or update. | **Not defended at runtime.** An update runs with whatever privileges the application already had. `yami` (which handles the unlock password) is pinned in `flake.nix`; recovery is a generation rollback. |
+| **A5: Kernel / Ring-0 Exploitation** | Kernel vulnerability exploited while the session and data volume are unlocked. | **Out of scope.** Commodity hardware cannot isolate Ring 0 from unlocked RAM. Kernel hardening (`nixos/security/kernel.nix`, `nixos/security/mineral.nix`) raises exploitation cost. |
 
----
+## 4. Security Invariants
 
-## 2. Security Invariants
+**Enforced** means the running configuration maintains the property automatically; **partial** means part of it depends on manual firmware setup.
 
-**Enforced** means the running host holds the property; **partial** means part of it is manual or out of scope, as stated.
+| Invariant | Status | How it is enforced |
+|---|---|---|
+| **Storage** (no plaintext user secrets on disk) | Enforced | Home data and caches live on LUKS2 `btrfs_vg/data` (`nixos/hosts/main/disko.nix`). Swap is `zram` plus the encrypted suspend swapfile (`nixos/security/data-sleep.nix`). Core dumps are off (`Storage=none`), and `mujo-inventory` (`nixos/security/storage.nix`) audits `/persist` and `/proc/swaps`. |
+| **Offline extraction** | Enforced | Follows from the storage invariant: mounting the SSD elsewhere reveals no user data without the login password. |
+| **Boot & store integrity** | Partial | Generations are signed by `lanzaboote` (`nixos/hosts/main/_boot.nix`), and `mujo-store-verify` checks the booted closure in initrd (`nixos/security/store-verify.nix`). Blocking unsigned boot chains requires enabling Secure Boot enforcement and a firmware setup password ([docs/physical-security.md](physical-security.md) §2a). Nothing is sealed to the TPM. |
+| **Ephemeral host root** | Enforced | `/` is a RAM-backed `tmpfs` (`size=25%` in `nixos/hosts/main/disko.nix`); unpersisted state vanishes on reboot. |
+| **Suspend & memory** | Enforced | `boot.resumeDevice` is asserted empty (`nixos/security/storage.nix`), ruling out hibernation. Suspend freezes user programs to the data swapfile and runs `cryptsetup luksSuspend data` (`nixos/security/data-sleep.nix`). |
+| **Guest isolation** | Enforced | "Guest" is a separate account (`guest`, uid 1001, no password, not in `wheel`); the owner's data stays closed, and logout wipes the guest home and reboots (`nixos/security/data-lock.nix`). |
 
-1. **Storage Invariant (no plaintext secrets on persistent media)** — *enforced for user data*:
-   The home (keys, tokens, browser data, documents) lives on the LUKS2 data volume. Swap is `zram` (RAM) and `/persist/usercache/swapfile` on that LUKS2 volume while open (`nixos/security/data-sleep.nix`); crash dumps are off. What remains plain is `/persist/system`, `persistence.plain`, and `/persist/passwd`; `mujo-inventory` reports secrets found in `/persist/system` (and checks active swap and core dumps).
+## 5. Explicit Non-Goals & Tradeoffs
 
-2. **Offline Extraction Invariant** — *enforced, follows from 1*:
-   Mounting the removed SSD elsewhere reveals no user data without the login password.
-
-3. **Boot Integrity Invariant** — *partial*:
-   Generations are signed (`security.mujo.boot.secureBoot = true`). Rejection of unsigned chains depends on firmware enforcement and a firmware password, a manual step (`docs/physical-security.md` §2a). With `store-verify.pub` set, the signed initrd verifies the booted store closure against its signed manifest (`nixos/security/store-verify.nix`). Nothing is sealed to the TPM.
-
-4. **Ephemeral Host Root Invariant** — *enforced*:
-   `/` is a RAM-backed `tmpfs`; unpersisted state is destroyed on every reboot.
-
-5. **Crash Dump & Memory Invariant** — *enforced*:
-   Core dumps are not stored (`Storage=none`); hibernation is impossible, and suspend freezes user programs to the data swapfile and wipes the data key (`nixos/security/data-sleep.nix`).
-
-6. **Guest Isolation Invariant** — *enforced*:
-   "Guest" is a separate account (uid 1001, no password, not wheel); the owner's data stays closed and the guest's home is wiped and the machine rebooted at logout.
-
----
-
-## 3. Trust Boundaries & Information Flow
-
-```
-                           ┌───────────────────────────┐
-                           │      PHYSICAL BOUNDARY    │
-                           │  UEFI + Secure Boot + SSD │
-                           └─────────────┬─────────────┘
-                                         ▼
-                           ┌───────────────────────────┐
-                           │     HOST HARDENING        │
-                           │  Kernel / PAM / polkit    │
-                           └─────────────┬─────────────┘
-                                         ▼
-                           ┌───────────────────────────┐
-                           │  LOCK SCREEN (password)   │
-                           │  opens LUKS2 user data    │
-                           └─────────────┬─────────────┘
-                                         ▼
-                           ┌───────────────────────────┐
-                           │   DESKTOP (Niri / yami)   │
-                           │  native apps, Flatpaks    │
-                           └───────────────────────────┘
-```
-
----
-
-## 4. Explicit Non-Goals & Tradeoffs
-
-- **The system is not encrypted.** Only user data is; the store and system state are plain so the machine boots to a lock screen without a passphrase prompt. The cost is A1 write access to the system (see above).
-- **Hardware-enforced Ring-0 defense**: an active kernel exploit while the keyring is unlocked cannot be prevented from reading memory.
+- **Unencrypted system volume:** `/nix`, `/persist/system`, and `/persist/passwd` are plain so the machine boots without a pre-boot passphrase. Anyone with offline write access to the SSD can tamper with unverified parts of `/persist/system` (see `encryptRoot` in `nixos/hosts/main/disko.nix` and [docs/physical-security.md](physical-security.md) §2b if you want TPM-backed root encryption).
+- **Ring-0 defense while unlocked:** A kernel exploit while the session is open can read unlocked RAM.
+- **Native application isolation:** Only Flatpaks and session VMs are sandboxed.
