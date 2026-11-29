@@ -1,66 +1,73 @@
-# Mujo Storage & Persistence Model
+# Storage & Persistence Model
 
-This document specifies the storage layout, persistence classification, swap leakage prevention, and snapshot discipline in Mujo.
+This document explains how mujō lays out the disk, separates unencrypted system state from encrypted user data, and keeps secrets out of swap and crash dumps.
 
----
+## 1. Disk and Partition Layout
 
-## 1. Storage Architecture & Partition Layout
+`/` is a `tmpfs` in RAM (`size=25%`), so any file written outside an explicit persistence path disappears on reboot. System binaries and machine state live on an unencrypted btrfs volume so the machine can boot unattended, while all user data lives on a separate LUKS2 volume that stays closed until you unlock the desktop session (`nixos/hosts/main/disko.nix`).
 
-Managed by Disko (`nixos/hosts/main/disko.nix`). The system is plain; the user's data is LUKS2; swap is zram plus a swapfile on the data volume:
+```mermaid
+flowchart LR
+  Disk["NVMe SSD (GPT)"] --> Boot["1M EF02 (BIOS boot)"]
+  Disk --> ESP["2G ESP (/boot, vfat, umask=0077)"]
+  Disk --> OldSwap["16G swap partition (unused)"]
+  Disk --> PV["LVM PV: btrfs_vg"]
 
+  PV --> RootLV["LV root (512G, plain btrfs)"]
+  PV --> DataLV["LV data (100%FREE, LUKS2 'data')"]
+
+  RootLV --> SubRoot["/root (unused; / is tmpfs)"]
+  RootLV --> SubPersist["/persist -> /persist"]
+  RootLV --> SubNix["/nix -> /nix"]
+
+  DataLV --> SubData["/userdata -> /persist/userdata (on unlock)"]
+  DataLV --> SubCache["/usercache -> /persist/usercache (on unlock)"]
 ```
-GPT Disk Partition Table
-├── BIOS boot          ── 1 MB (EF02)
-├── ESP (/boot)        ── 2 GB FAT32 (signed lanzaboote stubs)
-├── (unused)           ── 16 GB, formerly random-keyed swap
-└── LVM PV ── btrfs_vg
-     ├── root (512 GB, plain btrfs)
-     │    ├── /root     ── unused; / is tmpfs (size=25%)
-     │    ├── /persist  ── system state (/persist/system) and
-     │    │               persistence.plain (/persist/userplain)
-     │    └── /nix      ── Nix store
-     └── data (rest, LUKS2 "data", never opened at boot)
-          ├── /userdata  ── persistence.data  → /persist/userdata
-          └── /usercache ── persistence.cache → /persist/usercache
-```
 
-### Secrets at rest
+The 16 GB swap partition is left in the partition table so the layout matches what was originally installed, but it is never activated. The `data` logical volume has `initrdUnlock = false` and no `fileSystems` entry, so boot never prompts for or waits on it.
 
-`persistence.data` and `persistence.cache` (the home: `~/.ssh`, browser profiles, Flatpak data, the login keyring) and `/var/lib/sbctl` (Secure Boot and store-verify signing keys, bound from `/persist/userdata/sbctl`) live on the LUKS2 volume. Boot never opens it: autologin brings the session up behind yami's lock screen, and the password typed there opens the volume, mounts both subvolumes, binds `/var/lib/sbctl`, and unlocks the login keyring (`nixos/security/data-lock.nix`). Logout closes it again.
+## 2. Persistence Tiers and Where Files Land
 
-What stays readable from a removed SSD is the system: the store, `/var/lib/flatpak`, `/persist/system`, and `/persist/userplain` (`persistence.plain`: only what the session needs before the unlock — yami's look, the welcome mark). Keep secrets out of `persistence.plain` and `persistence.directories`; `mujo-inventory` reports what it finds.
+Modules declare what should survive a reboot using `persistence.*` options (`nixos/core/base.nix`). `nixos/core/impermanence.nix` maps each option to one of four trees under `/persist`, and `nixos/security/data-lock.nix` defers mounting the encrypted trees until unlock:
 
-The volume's passphrase is the login password. `passwd` changes both while the data is open; otherwise run `cryptsetup luksChangeKey /dev/btrfs_vg/data` as well.
+| Option | Backing Path | Volume | When Mounted | Typical Contents |
+|---|---|---|---|---|
+| `persistence.data.directories` / `.files` | `/persist/userdata/home/user/...` | LUKS2 `data` | At lock-screen unlock | Home directories, `~/.ssh`, browser profiles, Flatpak data, GNOME keyring, `.face` |
+| `persistence.cache.directories` / `.files` | `/persist/usercache/home/user/...` | LUKS2 `data` | At lock-screen unlock | User caches, suspend `swapfile` |
+| `persistence.plain.directories` | `/persist/userplain/home/user/...` | Plain `root` | At boot | Pre-unlock desktop look (`yami`, `foot`, `btop` themes, `welcome` state) |
+| `persistence.directories` / `.files` | `/persist/system/...` | Plain `root` | At boot | `/etc/nixos`, `/var/log`, `/var/lib/nixos`, `/etc/machine-id`, host SSH keys |
 
----
+Two additional paths cross these boundaries by design:
 
-## 2. Sensitive Data Classification
+- **Signing keys (`/var/lib/sbctl`)**: Secure Boot and `store-verify` keys live at `/persist/userdata/sbctl` and are bind-mounted to `/var/lib/sbctl` only while `data` is open (`nixos/security/data-lock.nix`).
+- **Login hash (`/persist/passwd`)**: Stored on the plain volume (`yescrypt`, 11 rounds) so PAM can verify logins before `data` is unlocked. Running `passwd` while `data` is open updates both `/persist/passwd` and the LUKS2 `data` passphrase together.
 
-| Category | Storage Location | Examples | Protection |
+`nixos/security/data-lock.nix` sets `/persist/userplain/home/user` to mode `0700` via `systemd.tmpfiles` so the guest account (`uid 1001`) cannot read the primary user's shell config or lock-screen wallpaper copy.
+
+## 3. What Survives a Reboot
+
+| Location | Survives Reboot | Readable from Removed SSD | Notes |
 |---|---|---|---|
-| **User data** | LUKS2 `data` (`/persist/userdata`, `/persist/usercache`) | home directories, keyring, SSH keys, browser and Flatpak data, Secure Boot keys, suspend swapfile | Encrypted with the login password; closed until the lock screen opens it |
-| **System state** | `/persist/system`, `/persist/userplain`, `/persist/passwd` (plain btrfs) | `/etc/nixos`, `/var/log`, machine-id, password hash, shell look | POSIX DAC only |
-| **Ephemeral** | `tmpfs` (RAM) | `/`, `/tmp`, `/run`, application scratch | Destroyed on shutdown/reboot |
+| `/persist/userdata`, `/persist/usercache` | Yes | No (LUKS2 ciphertext) | Opened only with the login password; closed on logout |
+| `/persist/userplain`, `/persist/system`, `/persist/passwd` | Yes | Yes (plain btrfs) | Keep secrets out of `persistence.plain` and `persistence.directories` |
+| `/nix`, `/boot` | Yes | Yes (plain btrfs / vfat) | Public Nix store closures and signed EFI stubs; `/boot` is `umask=0077` |
+| `/`, `/tmp`, `/run`, `/home/guest` | No (`tmpfs`) | No (RAM only) | Gone on power-off or reboot |
 
-### Prohibited Leakage Paths
-These must never hold persistent plaintext secrets:
-- `/persist/system` and `/persist/userplain`
-- `/var/log/` and `journald`
-- Swap (zram and LUKS2 swapfile only) and crash dumps (disabled)
-- Btrfs snapshots of the plain volume
+Run `mujo-inventory` (`nixos/security/storage.nix`) to audit `/persist/userdata`, `/persist/usercache`, `/persist/system`, core dumps, and active swap devices for unexpected plaintext secrets.
 
----
+## 4. Swap, Core Dumps, and Hibernation
 
-## 3. Swap & Hibernation Protection
+Running swap is compressed RAM (`zram`) with `vm.swappiness = 150` and `vm.page-cluster = 0` (`nixos/hosts/main/_boot.nix`). Because `zram` lives in volatile memory, its contents vanish on power loss.
 
-- Active swap while running is zram (`zramSwap.memoryPercent = 50`, `vm.swappiness = 150`, `vm.page-cluster = 0`); the 16 GB disk swap partition is unused.
-- `/persist/usercache/swapfile` on the LUKS data volume is created on unlock (`nixos/security/data-lock.nix`) and activated only on suspend (`nixos/security/data-sleep.nix`): zram is swapped off, user programs are frozen and pushed to the swapfile, and dm-crypt wipes the volume's key (`luksSuspend`). On wake, the lock screen password resumes the volume and `mujo-data-wake` restores zram and swaps the file off.
-- `security.mujo.storage.encryptedSwap` asserts at build time that every entry in `config.swapDevices` has `randomEncryption.enable` and `boot.resumeDevice` is unset, so reintroducing plain swap or hibernation fails the build.
-- Hibernation is unsupported: `boot.resumeDevice` is unset and the data volume's key is wiped on suspend.
-- Core dumps: `systemd.coredump.settings.Coredump.Storage = "none"` (plus hard `core` limit `0`), and `/var/lib/systemd/coredump` is not persisted.
+To keep user memory off plaintext disk during suspend, `nixos/security/data-lock.nix` creates `/persist/usercache/swapfile` on the LUKS2 `data` volume (sized to RAM, or half the volume's free space). Before sleep, `nixos/security/data-sleep.nix` swaps off `zram`, freezes user applications, reclaims their pages into that swapfile, and wipes the volume key with `cryptsetup luksSuspend`. On wake, typing your password at the lock screen resumes the volume, thaws the programs, turns `zram` back on, and swaps off the swapfile.
 
----
+`security.mujo.storage.encryptedSwap` (`nixos/security/storage.nix`, enabled by default) enforces two build-time assertions so plain swap or hibernation cannot be reintroduced by accident:
 
-## 4. Btrfs Snapshot Discipline
+- Every entry in `config.swapDevices` must have `randomEncryption.enable = true`.
+- `boot.resumeDevice` must be unset (`""`). Hibernation is unsupported because the data volume's key is wiped on sleep.
 
-Snapshots keep whatever a subvolume held, after the live file is deleted. Snapshots of the plain volume must not be turned on until `mujo-inventory` is clean; snapshots inside the LUKS2 volume inherit its encryption.
+Core dumps are disabled on disk: `systemd.coredump` sets `Storage = "none"` and `ProcessSizeMax = 0`, backed by a hard PAM `core` limit of `0` (`nixos/security/storage.nix`).
+
+## 5. Btrfs Snapshot Discipline
+
+Btrfs snapshots retain deleted file contents in older subvolume trees. Do not enable snapshots on the plain `root` volume unless `mujo-inventory` is clean. Snapshots taken inside `btrfs_vg/data` inherit its LUKS2 encryption.

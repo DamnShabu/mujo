@@ -1,91 +1,61 @@
-# Mujo Privacy & Metadata Minimization Model
+# Privacy & Metadata Minimization Model
 
-This document outlines the privacy posture, fingerprinting reduction philosophy, logging controls, and memory crash protection in Mujo.
-
----
+This document describes what network traffic and identifiers leave a mujō machine, how DNS, VPN, search, and updates are wired, and how logs and crash dumps are kept from leaking local secrets.
 
 ## 1. Philosophy: Minimal Unique Entropy
 
-Mujo adheres to the principle of **minimal unique entropy**:
-- Rather than applying aggressive or unusual fingerprint spoofing (which ironically makes a system uniquely identifiable in browser telemetry), Mujo blends in with standard modern Linux configurations while stripping unnecessary diagnostic leaks.
-- Unnecessary hardware serial numbers, diagnostic probes, and ambient telemetry are disabled.
+Mujō aims to **minimize unique entropy** rather than spoof aggressively. Spoofing unusual values (or rotating MAC addresses on every wired connection) often makes a device stand out more on a network while breaking DHCP reservations. Instead, mujō suppresses unnecessary broadcasts and identifiers — hostnames in DHCP, LLMNR/mDNS, and MAC-derived IPv6 interface IDs (`nixos/security/privacy.nix`).
 
----
+On `main`, networking uses `systemd-networkd` over wired Ethernet (`nixos/hosts/main/_networking.nix`). Because `networkd` has no per-network `stable` MAC policy, the wired NIC uses its factory MAC on the local LAN; the NetworkManager `stable` / `stable-ssid` rules in `nixos/security/privacy.nix` are present only for hosts that enable `networking.networkmanager.enable`.
 
-## 2. Privacy Controls & Defaults
+## 2. What Leaves the Machine
 
-### 2.1 Networking & Identifiers
-- **Stable Private IPv6 Addresses**: Uses RFC 7217 privacy extensions to generate interface identifiers instead of embedding hardware MAC addresses into IPv6 packets (`net.ipv6.conf.all.addr_gen_mode = 2`).
-- **Telemetry Blocking**: Default opt-out for desktop and package manager analytics.
-- **DNS Privacy**: System supports encrypted DNS over TLS/HTTPS where configured.
+```mermaid
+flowchart LR
+    subgraph Host["Mujō Host"]
+        Apps["Apps & Brave Origin"]
+        Pi["pi coding agent\n(apps/pi.nix)"]
+        Searx["SearXNG podman\n127.0.0.1:8888"]
+        Flatpak["flatpak-update timer\n(weekly)"]
+        Resolved["systemd-resolved\n(LLMNR/mDNS off)"]
+    end
 
-### 2.2 Browser Privacy Tiers
-- **Everyday Profile**: Standard modern browser engine with enhanced tracking protection, cookie sandboxing, and webRTC local IP leakage prevention.
-- **Dedicated Privacy Profile**: Isolated container for high-anonymity sessions, routing through Mullvad / Tor without persistent cache or cross-site tracking state.
+    VPN["Mullvad Tunnel\n(lockdown_mode = true,\nad/tracker/malware DNS block)"]
 
----
+    Apps --> VPN
+    Pi -->|"prompts & code"| VPN
+    Pi -->|"web_search"| Searx
+    Searx -->|"pasta --no-map-gw"| VPN
+    Flatpak --> VPN
+    Resolved --> VPN
 
-## 3. Log Bounding & Redaction Discipline
+    VPN -->|"relays & Mullvad DNS"| Net["Internet"]
+    VPN -->|"model APIs"| Vendors["Model Vendors"]
+    VPN -->|"metasearch"| Search["Upstream Engines"]
+    VPN -->|"runtimes & Mesa"| Flathub["dl.flathub.org"]
+```
 
-Logs represent a major vector for accidental secret leakage:
-1. **Bounded Storage**: System journal size is capped at 200 MB (`SystemMaxUse=200M`) to prevent disk bloat on persistent storage and minimize the window of observable historical logs.
-2. **Sensitive Data Redaction**:
-   - Authentication tokens, passwords, and private key content must never be passed via CLI arguments (which appear in process lists and logs).
+- **Mullvad VPN (`nixos/services/mullvad.nix`):** Configured with `auto_connect = true` and `lockdown_mode = true` (kill switch: no internet traffic leaves outside the tunnel even when disconnected or with the daemon stopped). `allow_lan = true` stays on for local Moonlight and LAN Minecraft.
+- **DNS (`nixos/security/privacy.nix`, `nixos/services/mullvad.nix`):** While Mullvad is active, the Mullvad daemon manages DNS and enables `block_ads`, `block_trackers`, and `block_malware`. `security.mujo.privacy.dnsOverTls` defaults to `false` so `systemd-resolved` does not conflict with Mullvad during tunnel transitions. `LLMNR` and `MulticastDNS` are disabled (`no`).
+- **SearXNG (`nixos/services/searxng.nix`):** `pi`'s `web_search` tool (`nixos/apps/pi-searxng-search.ts`) queries a socket-activated rootless Podman SearXNG instance on `127.0.0.1:8888` (`--network pasta:--no-map-gw`, stopping after 10 idle minutes). Queries still leave the machine to upstream search engines through Mullvad; Wikipedia, Wikidata, and OSM engines stay disabled so no `contact_url` User-Agent is sent.
+- **Flatpak & Nix updates (`nixos/apps/flatpak.nix`):** `nix-flatpak` runs a weekly auto-update timer against `dl.flathub.org` to keep apps, runtimes, and Mesa GL extensions current. Nix itself sends no usage telemetry; system rebuilds fetch closures from configured substituters.
+- **Telemetry & AI tools (`nixos/apps/pi.nix`, `nixos/hosts/main/_hardware-and-services.nix`):** `geoclue2` is disabled. There is no global analytics opt-out variable, and `pi` sends prompts and code to its configured model vendors — treat agent sessions as attributable. `brave-origin` (`nixos/apps/brave-origin.nix`) is installed without a declaratively managed profile or sandbox.
 
----
+## 3. Network-Layer Controls (`nixos/security/privacy.nix`)
 
-## 4. Crash Dump & Memory Protection
-
-Core dumps can unintentionally capture full process memory containing decrypted passwords, session cookies, and private cryptographic keys:
-- **Core Dump Storage**: System-wide core dump persistence to disk is disabled (`Storage=none` or strictly in-memory transient).
-- **Sensitive Process Dumps**: Critical security processes (password prompt, SSH agent) enable `PR_SET_DUMPABLE=0` to block memory dumps and ptrace attachments even during catastrophic termination.
-
----
-
-## 5. As Implemented
-
-Sections 1–4 describe the posture. `nixos/security/privacy.nix` enforces this
-much of it, and nothing beyond it:
-
-The host runs systemd-networkd (wired, DHCP). The rows marked *NM* apply only
-while `networking.networkmanager.enable` is true and are inactive today; networkd
-has no per-network stable MAC policy, so the wired NIC uses its factory address.
-
-| Control | Setting | Effect |
+| Control | Active on `main` (`networkd`) | Setting |
 |---|---|---|
-| DHCP hostname (networkd) | `SendHostname = false` on the DHCPv4/DHCPv6 default networks | Every DHCP server the machine meets no longer learns its name |
-| Wi-Fi MAC (*NM*) | `wifi.macAddress = "stable-ssid"` | The factory MAC never goes on the wire; each SSID sees a different, stable address |
-| Wi-Fi scanning (*NM*) | `wifi.scanRandMacAddress = true` | Probe requests do not carry a stable identifier while looking for networks |
-| Ethernet MAC (*NM*) | `ethernet.macAddress = "stable"` | Same, per connection |
-| DHCP hostname (*NM*) | `ipv4/ipv6.dhcp-send-hostname = false` | Same as the networkd row |
-| Connectivity check (*NM*) | `[connectivity] enabled=false` | NetworkManager stops fetching a probe URL after each network change |
-| LLMNR / mDNS | `LLMNR=no`, `MulticastDNS=no` | The host no longer broadcasts or answers name queries on untrusted networks |
-| IPv6 | `tempAddresses = "default"`, `addr_gen_mode = 2` (and `IPv6PrivacyExtensions = "yes"`, `stable-privacy`, `Token = "prefixstable"` in networkd) | Temporary addresses preferred; interface identifiers are not MAC-derived |
+| DHCP hostname | Yes | `dhcpV4Config.SendHostname = false`, `dhcpV6Config.SendHostname = false` |
+| IPv6 temporary addresses | Yes | `networking.tempAddresses = "default"`, `IPv6PrivacyExtensions = "yes"` |
+| IPv6 interface IDs | Yes | `addr_gen_mode = 2` (RFC 7217), `IPv6LinkLocalAddressGenerationMode = "stable-privacy"`, `Token = "prefixstable"` |
+| LLMNR & mDNS | Yes | `services.resolved.settings.Resolve`: `LLMNR = "no"`, `MulticastDNS = "no"` |
+| DNS-over-TLS | Off by default | `security.mujo.privacy.dnsOverTls = false` (enable only without Mullvad) |
+| NM MAC & connectivity | Inactive (`networkmanager.enable = false`) | `wifi.macAddress = "stable-ssid"`, `ethernet.macAddress = "stable"`, `[connectivity] enabled=false` |
 
-### Deliberate choices
+## 4. Logs, Sudo, and Crash Dumps
 
-- **`stable`, not `random`.** Re-rolling the MAC on every connect breaks DHCP
-  reservations and captive portals, and a device whose address changes each time
-  is *more* distinctive on a network, not less. The goal is to stop leaking the
-  hardware identifier, not to look unusual — §1's rule, applied.
-- **DNS-over-TLS is off by default** (`security.mujo.privacy.dnsOverTls`). The
-  Mullvad daemon manages DNS while a tunnel is up, including its ad, tracker and
-  malware blocking. Forcing systemd-resolved to a different upstream fights it
-  and can leave the machine with no resolver when the tunnel state changes.
-  Enable it only on a machine not using Mullvad.
+To keep decrypted secrets out of unencrypted `/persist/system` logs:
 
-### Not implemented
-
-- **Telemetry blocking (§1, §2.1).** Nothing in this repo sets an analytics
-  opt-out, and there is no package-manager analytics to opt out of — Nix does
-  not report usage. The claim is not merely unimplemented, it points the wrong
-  way: the coding agent this configuration installs (`nixos/apps/pi.nix`) sends
-  prompts and code to its model vendors, and the repo does not suppress it.
-  Treat agent use as attributable.
-
-- **Browser privacy tiers (§2.2).** Brave Origin (`nixos/apps/brave-origin.nix`) is the only
-  browser; it runs unsandboxed and its profile is not declaratively managed. The
-  everyday/anonymous profile split is not built.
-- **Per-process dump suppression (§4).** `PR_SET_DUMPABLE=0` on the
-  prompter is not wired; system-wide core dump storage is handled in
-  `nixos/security/storage.nix`.
+- **Bounded journal:** `services.journald.settings.Journal.SystemMaxUse = "200M"` (`nixos/hosts/main/_hardware-and-services.nix`).
+- **No sudo I/O transcripts:** `nixos/security/users.nix` omits `log_input` and `log_output` so passwords or tokens entered under `sudo` are never written to `/var/log/sudo-io`.
+- **No persistent core dumps:** `nixos/security/storage.nix` sets `Storage = "none"` on `systemd-coredump` and PAM hard `core = 0`.

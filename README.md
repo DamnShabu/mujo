@@ -44,4 +44,4 @@ After the first unlock (which creates your keys): in the firmware, reset the Sec
 
 ## More
 
-`AGENTS.md` is the technical reference; `docs/` holds the design docs. The installed system is the `generic` host (`nixos/hosts/generic/`, manual steps in its `install.sh`); `main` is the author's PC.
+See [docs/README.md](docs/README.md) for the architecture, security model, repository guide, and development docs.
