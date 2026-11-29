@@ -49,7 +49,6 @@ A NixOS desktop (Niri + the yami shell).
 - [nix-wrapper-modules](https://github.com/BirdeeHub/nix-wrapper-modules): wrapped, preconfigured programs
 - [nix-flatpak](https://github.com/gmodena/nix-flatpak): Flatpak apps
 - [flake-parts](https://github.com/hercules-ci/flake-parts), [treefmt-nix](https://github.com/numtide/treefmt-nix), [git-hooks.nix](https://github.com/cachix/git-hooks.nix): flake structure, formatting, pre-commit
-- [pi](https://github.com/earendil-works/pi) with [pi-config](https://github.com/amosblomqvist/pi-config), [pi-interactive-subagents](https://github.com/amosblomqvist/pi-interactive-subagents), [learn](https://github.com/amosblomqvist/learn) and [ponytail](https://github.com/DietrichGebert/ponytail): the coding agent setup
 
 ## More
 
