@@ -22,6 +22,7 @@ mujō avoids continuous background file scanners and heavy kernel allocator debu
 - **GPU:** `amdgpu`'s freed-page TTM pool is capped at 1 GiB (down from half of RAM), and build-time assertions require Linux 6.12 or newer and Mesa 25.0 or newer for RDNA4 support.
 - **Storage and Nix:** `/nix` and `/persist` mount with `noatime,compress=zstd:1`, `/` is a 25% tmpfs, and Nix skips per-build `auto-optimise-store` hardlink hashing in favor of a scheduled `nix.optimise` timer.
 - **Boot wait:** Disabling `systemd.network.wait-online` removes ~5.3 s of boot stall, `boot.loader.timeout = 0` skips menu delay, and clearing `jitterentropy`'s `ExecStartPre` removes a ~1 s startup delay.
+- **btrfs checksum module (initrd):** the first btrfs mount `request_module()`s `crc32c` (`crc32c_cryptoapi`), and that modprobe waited ~1.3 s on `ftrace_lock`, held by amdgpu's load (`ftrace_module_enable` → `test_for_valid_rec` → one linear `find_kallsyms_symbol` scan of ~70k symbols per traced function). `crc32c_cryptoapi` is now in `boot.initrd.kernelModules`, so it is loaded before amdgpu takes the lock. VM: "first mount" → "using crc32c" 1.35 s → <1 ms (3/3 boots). Host (before): `/sysroot/nix` mounted 1.29 s late, store verify ended at 5.14 s, amdgpu at 4.80 s, so expect the initrd to end ~0.3 s earlier; amdgpu's own ~1.3 s of ftrace symbol scans then bound it (upstream, unfixed in 7.4-rc5).
 
 ## What is measured and what is not
 
@@ -41,3 +42,4 @@ There are no automated overhead percentage limits, boot-time assertions, or `glx
 | GPU | `ttm.page_pool_size=262144` (1 GiB); Linux ≥ 6.12 and Mesa ≥ 25.0 | `nixos/hosts/main/_gpu.nix` |
 | Storage and Nix | `noatime,compress=zstd:1` on `/nix` and `/persist`; `/` tmpfs `size=25%`; `auto-optimise-store = false`, `nix.optimise.automatic = true` | `nixos/hosts/main/disko.nix`, `nixos/core/system-preferences.nix`, `nixos/core/nix.nix` |
 | Boot wait | `systemd.network.wait-online.enable = false`, `boot.loader.timeout = 0`, `jitterentropy` `ExecStartPre` cleared | `nixos/hosts/main/_hardware-and-services.nix`, `nixos/hosts/main/_boot.nix`, `nixos/security/mineral.nix` |
+| btrfs checksum module | `boot.initrd.kernelModules = ["crc32c_cryptoapi"]` | `nixos/hosts/main/_boot.nix` |

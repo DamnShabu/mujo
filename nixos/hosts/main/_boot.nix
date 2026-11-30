@@ -151,6 +151,10 @@ in {
 
     supportedFilesystems.ntfs = true;
 
+    # The first btrfs mount request_module()s crc32c; that modprobe then waits
+    # ~1.3 s on ftrace_lock while amdgpu loads. Preloaded, /nix mounts at once.
+    initrd.kernelModules = ["crc32c_cryptoapi"];
+
     kernelParams = ["quiet"];
 
     # No menu: boot the default at once (~1s per boot). Hold Space during boot,
