@@ -157,6 +157,15 @@ in {
 
     kernelParams = ["quiet"];
 
+    # Loading amdgpu checked each of its ~15k ftrace records with a linear scan of
+    # its ~61k symbols (~1.3 s in the initrd); this binary-searches a sorted copy, same result.
+    kernelPatches = [
+      {
+        name = "ftrace-module-kallsyms";
+        patch = ./_ftrace-module-kallsyms.patch;
+      }
+    ];
+
     # No menu: boot the default at once (~1s per boot). Hold Space during boot,
     # or `systemctl reboot --boot-loader-menu=10`, to pick another generation.
     loader.timeout = 0;

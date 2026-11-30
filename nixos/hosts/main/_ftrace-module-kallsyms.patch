@@ -1,0 +1,201 @@
+diff -ruN a/include/linux/module.h b/include/linux/module.h
+--- a/include/linux/module.h	2026-11-30 19:07:00.849672343 +0100
++++ b/include/linux/module.h	2026-11-30 19:07:12.462430347 +0100
+@@ -981,6 +981,12 @@
+ 
+ unsigned long find_kallsyms_symbol_value(struct module *mod, const char *name);
+ 
++/* Sorted symbol values for fast O(log n) offset checks (e.g. ftrace). */
++unsigned long *module_kallsyms_sorted(struct module *mod, unsigned int *count);
++bool module_kallsyms_near(struct module *mod, const unsigned long *vals,
++			  unsigned int n, unsigned long addr,
++			  unsigned long max_offset);
++
+ #else	/* CONFIG_MODULES && CONFIG_KALLSYMS */
+ 
+ static inline int module_kallsyms_on_each_symbol(const char *modname,
+@@ -1024,6 +1030,20 @@
+ 	return 0;
+ }
+ 
++static inline unsigned long *module_kallsyms_sorted(struct module *mod,
++						    unsigned int *count)
++{
++	return NULL;
++}
++
++static inline bool module_kallsyms_near(struct module *mod,
++					const unsigned long *vals,
++					unsigned int n, unsigned long addr,
++					unsigned long max_offset)
++{
++	return false;
++}
++
+ #endif  /* CONFIG_MODULES && CONFIG_KALLSYMS */
+ 
+ /* Define __free(module_put) macro for struct module *. */
+diff -ruN a/kernel/module/kallsyms.c b/kernel/module/kallsyms.c
+--- a/kernel/module/kallsyms.c	2026-11-30 19:07:00.854582879 +0100
++++ b/kernel/module/kallsyms.c	2026-11-30 19:07:14.908419099 +0100
+@@ -10,6 +10,8 @@
+ #include <linux/kallsyms.h>
+ #include <linux/buildid.h>
+ #include <linux/bsearch.h>
++#include <linux/slab.h>
++#include <linux/sort.h>
+ #include "internal.h"
+ 
+ /* Lookup exported symbol in given range of kernel_symbols */
+@@ -316,6 +318,109 @@
+ 	return kallsyms_symbol_name(kallsyms, best);
+ }
+ 
++static int cmp_ulong(const void *a, const void *b)
++{
++	unsigned long va = *(const unsigned long *)a;
++	unsigned long vb = *(const unsigned long *)b;
++
++	if (va < vb)
++		return -1;
++	if (va > vb)
++		return 1;
++	return 0;
++}
++
++/*
++ * Return a sorted array of valid symbol values for @mod, or NULL on
++ * allocation failure / empty symtab. Matches find_kallsyms_symbol() filtering.
++ */
++unsigned long *module_kallsyms_sorted(struct module *mod, unsigned int *count)
++{
++	struct mod_kallsyms *kallsyms;
++	unsigned int cap, i, n = 0;
++	unsigned long *vals;
++
++	rcu_read_lock();
++	kallsyms = rcu_dereference(mod->kallsyms);
++	cap = kallsyms ? kallsyms->num_symtab : 0;
++	rcu_read_unlock();
++
++	if (cap <= 1)
++		return NULL;
++
++	vals = kvmalloc_array(cap - 1, sizeof(*vals), GFP_KERNEL);
++	if (!vals)
++		return NULL;
++
++	rcu_read_lock();
++	kallsyms = rcu_dereference(mod->kallsyms);
++	if (kallsyms) {
++		unsigned int limit = min(cap, kallsyms->num_symtab);
++
++		for (i = 1; i < limit; i++) {
++			const Elf_Sym *sym = &kallsyms->symtab[i];
++			const char *name;
++
++			if (sym->st_shndx == SHN_UNDEF)
++				continue;
++
++			name = kallsyms_symbol_name(kallsyms, i);
++			if (*name == '\0' || is_mapping_symbol(name))
++				continue;
++
++			vals[n++] = kallsyms_symbol_value(sym);
++		}
++	}
++	rcu_read_unlock();
++
++	sort(vals, n, sizeof(*vals), cmp_ulong, NULL);
++	*count = n;
++	return vals;
++}
++
++/*
++ * Check whether @addr lies within @max_offset of a preceding symbol in @mod
++ * using the sorted array from module_kallsyms_sorted().
++ */
++bool module_kallsyms_near(struct module *mod, const unsigned long *vals,
++			  unsigned int n, unsigned long addr,
++			  unsigned long max_offset)
++{
++	struct module_memory *mod_mem = NULL;
++	unsigned int lo = 0, hi = n;
++	unsigned long base, bestval;
++
++	for_each_mod_mem_type(type) {
++#ifndef CONFIG_KALLSYMS_ALL
++		if (!mod_mem_type_is_text(type))
++			continue;
++#endif
++		if (within_module_mem_type(addr, mod, type)) {
++			mod_mem = &mod->mem[type];
++			break;
++		}
++	}
++
++	if (!mod_mem)
++		return false;
++
++	while (lo < hi) {
++		unsigned int mid = lo + (hi - lo) / 2;
++
++		if (vals[mid] <= addr)
++			lo = mid + 1;
++		else
++			hi = mid;
++	}
++
++	if (!lo)
++		return false;
++
++	bestval = vals[lo - 1];
++	base = (unsigned long)mod_mem->base;
++	return bestval >= base && addr - bestval <= max_offset;
++}
++
+ void * __weak dereference_module_function_descriptor(struct module *mod,
+ 						     void *ptr)
+ {
+diff -ruN a/kernel/trace/ftrace.c b/kernel/trace/ftrace.c
+--- a/kernel/trace/ftrace.c	2026-11-30 19:07:00.858486699 +0100
++++ b/kernel/trace/ftrace.c	2026-11-30 19:07:18.814401136 +0100
+@@ -7573,6 +7573,13 @@
+ {
+ 	struct dyn_ftrace *rec;
+ 	struct ftrace_page *pg;
++#ifdef FTRACE_MCOUNT_MAX_OFFSET
++	unsigned long *syms;
++	unsigned int n = 0;
++
++	/* Pre-sort module symbols outside ftrace_lock to avoid O(recs * syms). */
++	syms = module_kallsyms_sorted(mod, &n);
++#endif
+ 
+ 	mutex_lock(&ftrace_lock);
+ 
+@@ -7609,7 +7616,13 @@
+ 		cond_resched();
+ 
+ 		/* Weak functions should still be ignored */
++#ifdef FTRACE_MCOUNT_MAX_OFFSET
++		if (syms ? !module_kallsyms_near(mod, syms, n, rec->ip,
++						 FTRACE_MCOUNT_MAX_OFFSET) :
++			   !test_for_valid_rec(rec)) {
++#else
+ 		if (!test_for_valid_rec(rec)) {
++#endif
+ 			/* Clear all other flags. Should not be enabled anyway */
+ 			rec->flags = FTRACE_FL_DISABLED;
+ 			continue;
+@@ -7646,6 +7659,10 @@
+  out_unlock:
+ 	mutex_unlock(&ftrace_lock);
+ 
++#ifdef FTRACE_MCOUNT_MAX_OFFSET
++	kvfree(syms);
++#endif
++
+ 	process_cached_mods(mod->name);
+ }
+ 
