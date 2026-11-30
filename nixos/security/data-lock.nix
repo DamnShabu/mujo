@@ -201,7 +201,16 @@
       ENV{DM_NAME}=="btrfs_vg-data", ENV{UDISKS_IGNORE}="1"
       ENV{DM_NAME}=="data", ENV{UDISKS_IGNORE}="1"
     '';
-    boot.kernelModules = ["dm_crypt"];
+    # Loaded beside greetd, not in systemd-modules-load: dm_crypt pulls in
+    # trusted/encrypted-keys (TPM probe), ~0.28 s that all of sysinit waited for.
+    # The unlock would also autoload it (dm's request_module).
+    systemd.services.mujo-dm-crypt-load = {
+      wantedBy = ["multi-user.target"];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.kmod}/bin/modprobe dm_crypt";
+      };
+    };
 
     # The volume's two subvolumes, where impermanence looks for them. Not in
     # fileSystems: nothing at boot may wait for them.
