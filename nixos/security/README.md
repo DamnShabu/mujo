@@ -10,6 +10,9 @@ Modular security subsystems for mujō: kernel/network/user hardening, encrypted 
 | `baseline.nix` | Defines `security.mujo.*` enable toggles for each security subsystem. |
 | `boot.nix` | Provides `mujo-secureboot` CLI for UEFI Secure Boot (`sbctl`) and TPM 2.0 inspection. |
 | `data-lock/data-lock.nix` | Manages LUKS2 `btrfs_vg/data` unlock at `yami` lock screen and `guest` ephemeral account. |
+| `data-lock/_guest.nix` | `guest` account (uid 1001): login-screen-only, wiped and rebooted at logout. |
+| `data-lock/_lock-wallpaper.nix` | Unencrypted wallpaper copy for the lock/login screens; starts the shell locked. |
+| `data-lock/_passwd.nix` | `passwd` changes the login and LUKS data password together, plus `/persist/passwd`. |
 | `data-lock/data-sleep.nix` | Freezes user cgroups, swaps to `/persist/usercache/swapfile`, and `luksSuspend`s data on sleep. |
 | `devices.nix` | Defines `security.mujo.devices.{dmaProtection,iommuPassthrough}` kernel parameter controls. |
 | `kernel.nix` | Sets kernel hardening sysctls, parameters, and `deniedModules` modprobe blocks. |
