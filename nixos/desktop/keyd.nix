@@ -8,7 +8,7 @@
   # it = KEY_F13, which nothing else in this config uses. xkb gives that keycode
   # the keysym XF86Tools (F13..F24 are XF86Tools/XF86Launch5.. on Linux), and
   # niri binds match on keysym, so the bind that fires is named XF86Tools. It
-  # lives in modules/wrappers/niri.nix; keyd suppresses the Super it replaces,
+  # lives in modules/wrappers/niri/niri.nix; keyd suppresses the Super it replaces,
   # so niri sees that key alone, with no modifier held.
   #
   # overload_tap_timeout drops the tap behaviour once the key is held past

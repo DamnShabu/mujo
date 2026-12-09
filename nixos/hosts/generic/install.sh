@@ -1317,9 +1317,9 @@ if [ "$bios" = 0 ]; then
   rm -f "$sbctl_conf"
   sbctl_conf=""
 
-  priv gen_store_key "$ud/sbctl/mujo-store.key" "$workdir/nixos/security/store-verify.pub"
+  priv gen_store_key "$ud/sbctl/mujo-store.key" "$workdir/nixos/security/store-verify/store-verify.pub"
 else
-  rm -f "$workdir/nixos/security/store-verify.pub"
+  rm -f "$workdir/nixos/security/store-verify/store-verify.pub"
 fi
 git -C "$workdir" add -A
 

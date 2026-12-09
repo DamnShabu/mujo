@@ -19,7 +19,7 @@
 #             with complete gfx12 support in both drivers.
 #             Flatpak apps — Steam and every Proton game included — do not use
 #             this Mesa: they render with their runtime's GL extension, which is
-#             why nixos/apps/flatpak.nix keeps Flathub updated on a timer.
+#             why nixos/apps/flatpak/flatpak.nix keeps Flathub updated on a timer.
 {
   config,
   lib,

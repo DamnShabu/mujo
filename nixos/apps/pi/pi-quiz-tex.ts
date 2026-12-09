@@ -1,5 +1,5 @@
 
-// Appended to pi-learn's quiz.ts by nixos/apps/pi.nix: the terminal can't
+// Appended to pi-learn's quiz.ts by nixos/apps/pi/pi.nix: the terminal can't
 // render LaTeX, so `$6 \div \frac12$` becomes `6 ÷ ½` before display.
 // ponytail: covers common inline math only; matrices/align etc. stay raw.
 const TEX_SYMBOLS: Record<string, string> = {

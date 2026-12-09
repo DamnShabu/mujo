@@ -127,13 +127,13 @@ By default (`encryptRoot = false`), `btrfs_vg/root` is unencrypted, so an attack
 
 ## 2c. Enabling the store tamper check
 
-`mujo-store-sign` and `mujo-store-verify` detect offline modifications to the booted `/nix/store` closure without encrypting the root volume. On every `lzbt install` while `data` is open, `mujo-store-sign` hashes each bootable generation's closure (file types, modes, symlink targets, contents) into `/nix/var/mujo-store/<toplevel>` and signs it with `/var/lib/sbctl/mujo-store.key` (ed25519). When `nixos/security/store-verify.pub` exists in the repo, the signed initrd embeds it and writes `ok` or `TAMPERED: ...` to `/run/mujo-store-verify` before anything from disk executes. On mismatch, missing manifest, or invalid signature, boot halts on a `tty1` warning until `Enter` is pressed.
+`mujo-store-sign` and `mujo-store-verify` detect offline modifications to the booted `/nix/store` closure without encrypting the root volume. On every `lzbt install` while `data` is open, `mujo-store-sign` hashes each bootable generation's closure (file types, modes, symlink targets, contents) into `/nix/var/mujo-store/<toplevel>` and signs it with `/var/lib/sbctl/mujo-store.key` (ed25519). When `nixos/security/store-verify/store-verify.pub` exists in the repo, the signed initrd embeds it and writes `ok` or `TAMPERED: ...` to `/run/mujo-store-verify` before anything from disk executes. On mismatch, missing manifest, or invalid signature, boot halts on a `tty1` warning until `Enter` is pressed.
 
 1. Rebuild once with `data` unlocked to generate `/var/lib/sbctl/mujo-store.key`.
 2. Export the public key, stage it, and rebuild:
    ```bash
-   sudo openssl pkey -in /var/lib/sbctl/mujo-store.key -pubout > nixos/security/store-verify.pub
-   git add nixos/security/store-verify.pub
+   sudo openssl pkey -in /var/lib/sbctl/mujo-store.key -pubout > nixos/security/store-verify/store-verify.pub
+   git add nixos/security/store-verify/store-verify.pub
    ```
 3. Prune older generations whose initrds lack the check:
    ```bash
@@ -171,10 +171,10 @@ Any other device is blocked and `usbguard-notify` shows a desktop notification w
 
 | Component | Purpose | Source |
 | :--- | :--- | :--- |
-| Data lock & guest flow | `mujo-data-unlock`, `mujo-data.target`, `mujo-guest-wipe`, `passwd` sync | `nixos/security/data-lock.nix`, `nixos/desktop/yami-data-unlock.patch` |
-| Suspend & key wipe | `mujo-data-sleep`, `mujo-data-wake`, `mujo-data-drop` | `nixos/security/data-sleep.nix` |
+| Data lock & guest flow | `mujo-data-unlock`, `mujo-data.target`, `mujo-guest-wipe`, `passwd` sync | `nixos/security/data-lock/data-lock.nix`, `nixos/desktop/yami/yami-data-unlock.patch` |
+| Suspend & key wipe | `mujo-data-sleep`, `mujo-data-wake`, `mujo-data-drop` | `nixos/security/data-lock/data-sleep.nix` |
 | Input anomaly daemon | `mujo-sentry` scorer and 600 s idle suspend | `nixos/security/sentry/sentry.nix` |
 | Secure Boot & `lzbt` | `security.mujo.boot.secureBoot`, `mujo-secureboot`, bootloader lockout | `nixos/hosts/main/_boot.nix`, `nixos/security/boot.nix` |
-| Store tamper check | `mujo-store-sign`, `mujo-store-verify`, offline test `store-verify-check.sh` | `nixos/security/store-verify.nix`, `nixos/security/store-verify-check.sh` |
+| Store tamper check | `mujo-store-sign`, `mujo-store-verify`, offline test `store-verify-check.sh` | `nixos/security/store-verify/store-verify.nix`, `nixos/security/store-verify/store-verify-check.sh` |
 | Root LUKS2 option | `encryptRoot` in disko config | `nixos/hosts/main/disko.nix` |
 | DMA & USBGuard | `security.mujo.devices.dmaProtection`, USBGuard policy & `usbguard-notify` | `nixos/security/devices.nix`, `nixos/hosts/main/_usbguard.nix` |

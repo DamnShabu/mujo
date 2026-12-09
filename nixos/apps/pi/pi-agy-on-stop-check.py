@@ -1,4 +1,4 @@
-"""Self-check for pi-agy-on-stop.py: python3 nixos/apps/pi-agy-on-stop-check.py"""
+"""Self-check for pi-agy-on-stop.py: python3 nixos/apps/pi/pi-agy-on-stop-check.py"""
 
 import json
 import os

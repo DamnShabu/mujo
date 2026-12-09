@@ -220,7 +220,7 @@ check() {
 cs=$(root 'ls -d /nix/store/*-cryptsetup-*/bin/cryptsetup 2>/dev/null | head -n1' | tr -d '[:space:]')
 if [ "$bios" = 1 ]; then
   check "bios: booted without EFI" '! [ -d /sys/firmware/efi ]'
-  check "bios: store-verify disabled and pub removed" '! [ -e /run/mujo-store-verify ] && ! [ -e /home/user/nixconf/nixos/security/store-verify.pub ]'
+  check "bios: store-verify disabled and pub removed" '! [ -e /run/mujo-store-verify ] && ! [ -e /home/user/nixconf/nixos/security/store-verify/store-verify.pub ]'
   check "bios: no /var/lib/sbctl mount" '! mountpoint -q /var/lib/sbctl'
 else
   check "boot: no store-verify tamper stop" '[ "$(cat /run/mujo-store-verify)" = ok ]'

@@ -1,6 +1,6 @@
 {self, ...}: {
   # First-boot wizard (welcome/welcome.py): username, profile picture, apps to
-  # install (nixos/apps/catalog.json -> picked.json; picks become the defaults).
+  # install (nixos/apps/flatpak/catalog.json -> picked.json; picks become the defaults).
   # Starts with the session until it writes ~/.local/state/welcome/done;
   # delete that file (or run `welcome`) to see it again.
   flake.nixosModules.welcome = {pkgs, ...}: let

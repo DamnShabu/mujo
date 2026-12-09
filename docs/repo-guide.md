@@ -41,6 +41,7 @@ The repository defines two NixOS configurations sharing a common base. New machi
 
 ## Core conventions
 
+- **One folder per multi-file feature:** a feature with more than one file (module plus scripts, patches, data, checks) lives in a folder named after it inside its category, e.g. `nixos/apps/pi/`, `nixos/desktop/yami/`, `nixos/security/store-verify/`, `modules/wrappers/niri/`. Single-file features stay single files. A module whose `src` is a whole folder (`welcome.nix`, `plymouth.nix`, `tryx.nix`) sits beside it, so the folder's store hash does not include the module.
 - **Theme palette:** All themed UI chrome reads colors from `self.theme.base00` through `self.theme.base0F`.
 - **Home configuration:** User dotfiles and home-level configuration are managed with `hjem`, not `home-manager`. `flake.nix` explicitly nulls out `impermanence`'s `home-manager` input.
 - **Wrappers:** CLI environment, `fish`, `foot`, and `niri` (with `yami-niri` patches) are packaged using `BirdeeHub/nix-wrapper-modules`.
@@ -89,4 +90,4 @@ The repository defines two NixOS configurations sharing a common base. New machi
 - `modules/flake/perSystem.nix` — vendored packages and `cache-push`
 - `modules/flake/dev.nix` — `treefmt` and pre-commit hooks
 - `nixos/core/base.nix`, `nixos/core/user.nix`, `nixos/core/username` — user identity and `/home/user`
-- `nixos/core/hjem.nix`, `nixos/core/impermanence.nix`, `nixos/core/ui-overrides.nix` — home files, persistence scopes, and override loader
+- `nixos/core/hjem.nix`, `nixos/core/impermanence/impermanence.nix`, `nixos/core/ui-overrides.nix` — home files, persistence scopes, and override loader

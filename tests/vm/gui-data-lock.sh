@@ -104,7 +104,7 @@ check "login wrong password: data closed" "$locked_data"
 vnc type secretsecret key enter; sleep 15; shot 5-login-password
 check "login password: data open" "$open_data"
 check "login password: session not locked" "! $session_locked"
-# pi's preset (nixos/apps/pi.nix) is linked once ~/.pi is bound, fresh disk included
+# pi's preset (nixos/apps/pi/pi.nix) is linked once ~/.pi is bound, fresh disk included
 check "login password: pi preset linked" "a=\$(getent passwd 1000 | cut -d: -f6)/.pi/agent && [ \$(readlink \$a/extensions) = /etc/pi-agent/extensions ] && [ \$(readlink \$a/skills) = /etc/pi-agent/skills ] && [ \$(readlink \$a/agents) = /etc/pi-agent/agents ]"
 check "login password: Secure Boot keys from the data volume" "mountpoint -q /var/lib/sbctl && [ -e /persist/userdata/sbctl/keys/db/db.key ]"
 # With the data already open, the helper still checks the password: it once

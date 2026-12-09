@@ -55,11 +55,11 @@ in {
     # persisted directory in the tmpfs *under* the mountpoint, and the real
     # /persist then came up with root-owned, systemd-created bind sources --
     # a whole class of first-boot failures the real host (neededForBoot = true,
-    # nixos/core/impermanence.nix) never has.
+    # nixos/core/impermanence/impermanence.nix) never has.
     virtualisation.fileSystems."/persist".neededForBoot = lib.mkForce true;
     virtualisation.cores = 4;
     # The image is installed here, never signed by the host's store key:
-    # the boot-time store check (security/store-verify.nix) would stop every
+    # the boot-time store check (security/store-verify/store-verify.nix) would stop every
     # boot on its warning.
     boot.initrd.systemd.services.mujo-store-verify.enable = lib.mkForce false;
     virtualisation.qemu.options = ["-cpu host"];

@@ -85,7 +85,7 @@
     # loads the new generation's config, but NixOS's switch doesn't reload
     # user units: do it here. Never restart: that ends the session.
     # Not before the data's unlock: niri runs without key bindings until
-    # then, and the reload would bring them back (nixos/security/data-lock.nix).
+    # then, and the reload would bring them back (nixos/security/data-lock/data-lock.nix).
     system.userActivationScripts.niriReload = ''
       if ${pkgs.systemd}/bin/systemctl --user is-active -q niri.service &&
         ! [ -e "/run/user/$(id -u)/mujo-niri-locked" ]; then
@@ -118,7 +118,7 @@
 
     # Autologin types no password, so PAM can't unlock the login keyring.
     # It lives in the encrypted data, so the lock screen's unlock, which has
-    # the password, unlocks it too (nixos/security/data-lock.nix).
+    # the password, unlocks it too (nixos/security/data-lock/data-lock.nix).
 
     # ── packages ──────────────────────────────────────────────────────────────
     environment.systemPackages = [

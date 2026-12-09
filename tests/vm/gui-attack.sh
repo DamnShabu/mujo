@@ -96,7 +96,7 @@ check "attack: vt switch session still locked" "$session_locked"
 check "attack: vt switch data open or wiped" "$open_data || dmsetup info data | grep -q SUSPENDED"
 no_new_procs "attack: vt switch no new uid-1000 process" "$procs_before"
 
-# 2b. Physical: niri compositor keybinds while locked (from modules/wrappers/niri.nix)
+# 2b. Physical: niri compositor keybinds while locked (from modules/wrappers/niri/niri.nix)
 vnc key super-return pause 0.3 key super-space pause 0.3 key super-a pause 0.3 key super-e pause 0.3 key super-b pause 0.3 key super-shift-s pause 0.3 key super-ctrl-s pause 0.3 key super-ctrl-shift-s
 sleep 2 # allow any spawned app to appear in process table
 shot 2b-keybinds

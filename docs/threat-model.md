@@ -66,11 +66,11 @@ flowchart TD
 | Component | Source | Details |
 |---|---|---|
 | Partitioning and LUKS2 layout | `nixos/hosts/main/disko.nix` | `/` tmpfs (`size=25%`), `btrfs_vg/data`, plain `/nix` and `/persist/system`, `encryptRoot` option |
-| Unlock and guest session | `nixos/security/data-lock.nix` | LUKS2 unlock on login, `guest` (uid 1001) ephemeral home and reboot on logout |
-| Suspend key wiping | `nixos/security/data-sleep.nix` | Freezes user cgroups to `/persist/usercache/swapfile` and runs `luksSuspend` |
+| Unlock and guest session | `nixos/security/data-lock/data-lock.nix` | LUKS2 unlock on login, `guest` (uid 1001) ephemeral home and reboot on logout |
+| Suspend key wiping | `nixos/security/data-lock/data-sleep.nix` | Freezes user cgroups to `/persist/usercache/swapfile` and runs `luksSuspend` |
 | Input anomaly sentry | `nixos/security/sentry/sentry.py` | Wipes key on anomalous input/auth events; suspends after 600 s idle |
-| Signed boot and store check | `nixos/hosts/main/_boot.nix`, `nixos/security/store-verify.nix` | lanzaboote signing; initrd closure hash check when `nixos/security/store-verify.pub` exists |
+| Signed boot and store check | `nixos/hosts/main/_boot.nix`, `nixos/security/store-verify/store-verify.nix` | lanzaboote signing; initrd closure hash check when `nixos/security/store-verify/store-verify.pub` exists |
 | Storage and coredump audit | `nixos/security/storage.nix` | `Storage=none`, `boot.resumeDevice == ""` assertion, `mujo-inventory` |
 | Kernel hardening | `nixos/security/kernel.nix`, `nixos/security/mineral.nix` | Allocator flags, sysctls, and `nix-mineral` compatibility preset |
-| Flatpak and VM sandboxes | `nixos/apps/flatpak.nix`, `nixos/apps/virt.nix` | Per-app bubblewrap overrides; `qemu-jail` with `passt --no-map-gw` and Unix SPICE |
+| Flatpak and VM sandboxes | `nixos/apps/flatpak/flatpak.nix`, `nixos/apps/virt.nix` | Per-app bubblewrap overrides; `qemu-jail` with `passt --no-map-gw` and Unix SPICE |
 | Lock screen pin | `flake.nix` | Pins `yami`, which handles the unlock password |

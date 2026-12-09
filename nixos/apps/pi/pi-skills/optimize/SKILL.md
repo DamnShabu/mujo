@@ -124,7 +124,7 @@ Do not redo them, and do not undo the deliberate ones.
 
 **Usual levers:** unused services and timers, `After=`/`Wants=` chains that
 serialize boot, packages dragged into the closure by one option (override
-features off, like pdfPython in `nixos/apps/pi.nix`), eval cost from IFD.
+features off, like pdfPython in `nixos/apps/pi/pi.nix`), eval cost from IFD.
 
 **Verify each change before committing:** `git add` new files, then
 `nix flake check`; system-level changes also boot in the VM

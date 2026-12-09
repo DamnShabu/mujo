@@ -61,8 +61,8 @@ Unencrypted `/persist/system` logs must not capture decrypted secrets:
 | Network privacy | `nixos/security/privacy.nix` | `SendHostname = false`, `tempAddresses = "default"`, `IPv6PrivacyExtensions = "yes"`, `addr_gen_mode = 2`, `LLMNR = "no"`, `MulticastDNS = "no"`, `security.mujo.privacy.dnsOverTls = false` |
 | Wired networking | `nixos/hosts/main/_networking.nix` | `systemd-networkd` configuration for `main` |
 | Mullvad VPN | `nixos/services/mullvad.nix` | `auto_connect = true`, `lockdown_mode = true`, `allow_lan = true`, `block_ads`, `block_trackers`, `block_malware` |
-| SearXNG search | `nixos/services/searxng.nix`, `nixos/apps/pi-searxng-search.ts` | Rootless Podman on `127.0.0.1:8888`, `--network pasta:--no-map-gw`, 10 min idle stop |
-| Flatpak updates | `nixos/apps/flatpak.nix` | Weekly `nix-flatpak` update timer against `dl.flathub.org` |
-| AI tools and browser | `nixos/apps/pi.nix`, `nixos/apps/helium.nix` | `pi` agent config and `helium` package |
+| SearXNG search | `nixos/services/searxng.nix`, `nixos/apps/pi/pi-searxng-search.ts` | Rootless Podman on `127.0.0.1:8888`, `--network pasta:--no-map-gw`, 10 min idle stop |
+| Flatpak updates | `nixos/apps/flatpak/flatpak.nix` | Weekly `nix-flatpak` update timer against `dl.flathub.org` |
+| AI tools and browser | `nixos/apps/pi/pi.nix`, `nixos/apps/helium.nix` | `pi` agent config and `helium` package |
 | Journal and geolocation | `nixos/hosts/main/_hardware-and-services.nix` | `SystemMaxUse = "200M"`, `geoclue2` disabled |
 | Sudo and core dumps | `nixos/security/users.nix`, `nixos/security/storage.nix` | No `log_input`/`log_output`, `Storage = "none"`, PAM hard `core = 0` |

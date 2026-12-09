@@ -4,7 +4,7 @@
 # initrd (/sysroot, /nixos-closure, /etc/mujo-store.pub) against a clean store
 # and against tampered copies. Offline, unprivileged; prints PASS/FAIL.
 set -euo pipefail
-cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
+cd "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
 
 build() { nix build --no-link --print-out-paths "$@" 2>/dev/null | tail -n1; }
 host=.#nixosConfigurations.main.config.system.build

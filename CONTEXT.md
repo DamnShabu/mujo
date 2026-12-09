@@ -35,11 +35,11 @@ For the full reading guide and architecture overview, see the [documentation ind
 
 | Term | Primary source |
 | :--- | :--- |
-| `data volume`, `guest`, `user data / user cache` | `nixos/hosts/main/disko.nix`, `nixos/security/data-lock.nix` |
-| `plain persistence`, `system persistence` | `nixos/core/impermanence.nix` |
+| `data volume`, `guest`, `user data / user cache` | `nixos/hosts/main/disko.nix`, `nixos/security/data-lock/data-lock.nix` |
+| `plain persistence`, `system persistence` | `nixos/core/impermanence/impermanence.nix` |
 | `hostCommon`, `hostMain`, `generic host` | `nixos/hosts/main/configuration.nix`, `nixos/hosts/generic/configuration.nix` |
 | `hjem`, `importTree` | `nixos/core/hjem.nix`, `flake.nix` |
-| `lanzaboote`, `mujo-sentry`, `store-verify` | `nixos/hosts/main/_boot.nix`, `nixos/security/boot.nix`, `nixos/security/sentry/sentry.nix`, `nixos/security/store-verify.nix` |
-| `yami` | `nixos/desktop/yami.nix` |
+| `lanzaboote`, `mujo-sentry`, `store-verify` | `nixos/hosts/main/_boot.nix`, `nixos/security/boot.nix`, `nixos/security/sentry/sentry.nix`, `nixos/security/store-verify/store-verify.nix` |
+| `yami` | `nixos/desktop/yami/yami.nix` |
 
 </details>

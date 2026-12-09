@@ -78,9 +78,9 @@ nix fmt
 nix shell nixpkgs#shellcheck -c shellcheck -S warning $(git ls-files '*.sh')
 python3 nixos/apps/tryx/check.py
 python3 nixos/desktop/welcome/check.py
-python3 nixos/apps/pi-agy-on-stop-check.py
+python3 nixos/apps/pi/pi-agy-on-stop-check.py
 python3 nixos/security/sentry/check.py
-bash nixos/security/store-verify-check.sh
+bash nixos/security/store-verify/store-verify-check.sh
 git add -A -- <files you touched>
 nix flake check
 bash .agents/skills/hygiene/scan.sh   # re-run; remaining findings must all be in the report

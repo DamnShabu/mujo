@@ -5,7 +5,7 @@
 }: {
   # yami (github:Trendorin/yami), a pixel-art shell for niri. Its NixOS module is the system half; the home half (its Home
   # Manager module) is the include of ~/.config/yami/niri/yami.kdl in
-  # modules/wrappers/niri.nix: the shell writes that file itself on every
+  # modules/wrappers/niri/niri.nix: the shell writes that file itself on every
   # start, and it is what starts the shell from then on.
   flake.nixosModules.yami = {
     config,
@@ -21,7 +21,7 @@
     # Written on every theme change and at every shell start (below).
     fishTemplate = pkgs.writeText "yami-template-fish" ''
       # yami-output: ~/.config/fish/yami-colors.fish
-      # yami: written by yami recolor from nixos/desktop/yami.nix, do not edit.
+      # yami: written by yami recolor from nixos/desktop/yami/yami.nix, do not edit.
       set -g mujo_prompt_color_accent {{accent.strip}}
       set -g mujo_prompt_color_cwd {{bright.strip}}
       set -g mujo_prompt_color_bg {{surface.strip}}
@@ -57,9 +57,9 @@
     nixpkgs.overlays = [
       (_: prev: {
         fuzzel = prev.fuzzel.override {svgBackend = "librsvg";};
-        # yami puts xwayland-satellite in PATH; patch it like niri's (modules/wrappers/niri.nix) so it is one package, not two.
+        # yami puts xwayland-satellite in PATH; patch it like niri's (modules/wrappers/niri/niri.nix) so it is one package, not two.
         xwayland-satellite = prev.xwayland-satellite.overrideAttrs (old: {
-          patches = (old.patches or []) ++ [../../modules/wrappers/xwayland-satellite-first-seat.patch];
+          patches = (old.patches or []) ++ [../../../modules/wrappers/niri/xwayland-satellite-first-seat.patch];
         });
       })
     ];

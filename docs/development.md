@@ -57,7 +57,7 @@ Run `nix fmt` to format Nix files with `alejandra`, and run `nix develop -c true
 Issues and specifications live on GitHub in `DamnShabu/mujo` and are managed with the `gh` CLI (PRs are not used as a request surface). See the [issue tracker guide](agents/issue-tracker.md) and [triage labels guide](agents/triage-labels.md) for the exact `gh` and `/wayfinder` conventions used by agent skills.
 
 - **Rules and skills:** `.agents/rules/rtk.md` requires prefixing supported shell commands with `rtk` to compress CLI output. `.agents/skills/` holds repo skills (`handoff`, `hygiene`, `overhaul`), and `~/.agents` is persisted.
-- **Agent setup:** `nixos/apps/pi.nix` configures `pi-coding-agent` and `agy` Gemini subagents without runtime `npm` installs.
+- **Agent setup:** `nixos/apps/pi/pi.nix` configures `pi-coding-agent` and `agy` Gemini subagents without runtime `npm` installs.
 - **MCP servers:** `.mcp.json` registers `nixos` (`mcp-nixos`) and `vm` (`mujo-vm-mcp`); `.pi/mcp.json` registers `vm` for `pi` and `agy`.
 
 ## Reference
@@ -87,11 +87,11 @@ nix shell nixpkgs#shellcheck -c shellcheck -S warning \
   $(git ls-files '*.sh')                         # every tracked script; must stay silent
 python3 nixos/apps/tryx/check.py                 # tryx panel wire format
 python3 nixos/desktop/welcome/check.py           # welcome wizard helpers
-python3 nixos/apps/pi-agy-on-stop-check.py       # agy subagent Stop hook (result hand-off to pi)
+python3 nixos/apps/pi/pi-agy-on-stop-check.py       # agy subagent Stop hook (result hand-off to pi)
 nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [p.mcp p.vncdotool p.service-identity])' -c python3 nixos/apps/vm-mcp/check.py # vm-mcp server helpers
 python3 nixos/security/sentry/check.py           # mujo-sentry input-anomaly scoring
-bash nixos/security/store-verify-check.sh        # store tamper check: sign, verify, tampered copies (~30 s)
-bash nixos/services/mujo-mc.sh --self-test       # mujo-mc server.properties / user_jvm_args.txt / RCON helpers
+bash nixos/security/store-verify/store-verify-check.sh        # store tamper check: sign, verify, tampered copies (~30 s)
+bash nixos/services/minecraft/mujo-mc.sh --self-test       # mujo-mc server.properties / user_jvm_args.txt / RCON helpers
 ```
 
 ### Triage labels

@@ -12,7 +12,7 @@ in {
   imports = [inputs.lanzaboote.nixosModules.lanzaboote];
 
   # The keys are on the encrypted data volume, at /var/lib/sbctl only while
-  # it is open (security/data-lock.nix). Both services run then, from
+  # it is open (security/data-lock/data-lock.nix). Both services run then, from
   # mujo-data.target; at boot, with the data still locked, they are skipped
   # (a RequiresMountsFor would wait on the closed volume, and keys generated
   # on the empty tmpfs under it would vanish).
@@ -45,7 +45,7 @@ in {
           exit 1
         fi
         ${lib.getExe lzbt} "$@"
-        # The store's tamper check (security/store-verify.nix) needs a signed
+        # The store's tamper check (security/store-verify/store-verify.nix) needs a signed
         # manifest for every generation just installed.
         if [ "''${1:-}" = install ]; then
           ${lib.getExe config.system.build.mujoStoreSign} "$@"

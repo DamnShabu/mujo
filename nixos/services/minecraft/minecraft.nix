@@ -8,7 +8,7 @@
   #   journalctl --user -fu minecraft@forge-1.20.1     # console output
   #
   # Started by hand, never at login: the folders are on the encrypted data
-  # volume (security/data-lock.nix), closed until the lock screen opens it.
+  # volume (security/data-lock/data-lock.nix), closed until the lock screen opens it.
   # Each server listens on its own server-port (server.properties) in the
   # pod "mc", which it shares with playit; a playit tunnel points at
   # 127.0.0.1:<that port>, the pod's own loopback. Not --network host: a

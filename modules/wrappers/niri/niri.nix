@@ -384,7 +384,7 @@
         }));
 
         spawn-sh-at-startup = [
-          "sleep 1 && ${self.packages.${pkgs.stdenv.hostPlatform.system}.mpv}/bin/mpv --no-video --no-terminal --volume=50 --ao=pipewire ${../../sounds/startup.mp3}"
+          "sleep 1 && ${self.packages.${pkgs.stdenv.hostPlatform.system}.mpv}/bin/mpv --no-video --no-terminal --volume=50 --ao=pipewire ${../../../sounds/startup.mp3}"
         ];
       };
 
@@ -392,7 +392,7 @@
       # yami-shell writes on every start. niri runs this store config, not
       # ~/.config/niri/config.kdl, so it is included here, after the settings
       # above, so yami wins. The shell itself is yami-shell.service
-      # (nixos/desktop/yami.nix), which quits the one this file also spawns.
+      # (nixos/desktop/yami/yami.nix), which quits the one this file also spawns.
       extraSettings = [{include = [{optional = true;} "~/.config/yami/niri/yami.kdl"];}];
     };
   };

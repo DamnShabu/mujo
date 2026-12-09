@@ -48,7 +48,7 @@ else
 fi
 
 # 3. The initrd checked the store against its signed manifest at this boot
-#    (security/store-verify.nix).
+#    (security/store-verify/store-verify.nix).
 case $(head -n1 /run/mujo-store-verify 2>/dev/null) in
   ok) pass "Store closure matched its signed manifest at boot" ;;
   TAMPERED*) fail "Store tamper check failed at boot: $(cat /run/mujo-store-verify)" ;;

@@ -59,7 +59,7 @@
           description = ''
             The account whose home is bind-mounted out of /persist/userdata and
             /persist/usercache. No default for the same reason as
-            `preferences.user.name`: `nixos/core/impermanence.nix` sets it from
+            `preferences.user.name`: `nixos/core/impermanence/impermanence.nix` sets it from
             that option, and a literal here would silently keep pointing at the
             old account when someone changes `nixos/core/username`.
           '';
@@ -96,7 +96,7 @@
         };
 
         # data and cache live on the encrypted volume and appear only once the
-        # lock screen unlocks it (nixos/security/data-lock.nix). plain is the
+        # lock screen unlocks it (nixos/security/data-lock/data-lock.nix). plain is the
         # little the session needs before that, unencrypted: the shell's look.
         plain.directories = lib.mkOption {
           type = lib.types.listOf (lib.types.either lib.types.str lib.types.anything);

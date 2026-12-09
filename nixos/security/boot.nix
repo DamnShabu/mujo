@@ -152,7 +152,7 @@
       systemd.enableEmergencyMode = lib.mkDefault true;
 
       # sbctl's PKI bundle holds the Secure Boot signing keys. It lives on the
-      # encrypted data volume (security/data-lock.nix binds it to
+      # encrypted data volume (security/data-lock/data-lock.nix binds it to
       # /var/lib/sbctl once the volume is open), not the plain disk: whoever
       # copies the keys off the SSD signs their own kernel, and Secure Boot
       # passes it. Rebuilds happen with the data open, so signing still works.

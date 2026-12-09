@@ -101,22 +101,22 @@ set_face(src, fresh)
 check("set_face fills a dangling symlink", (fresh / "persist/.face").read_bytes() == b"newpicture")
 
 repo = repo_with("x")
-(repo / "nixos/apps").mkdir(parents=True)
-(repo / "nixos/apps/picked.json").write_text(picked_text([]))
+(repo / "nixos/apps/flatpak").mkdir(parents=True)
+(repo / "nixos/apps/flatpak/picked.json").write_text(picked_text([]))
 calls, run = recorder([0, 0])
-files = {"nixos/core/username": "x\n", "nixos/apps/picked.json": picked_text(["helix", "firefox"])}
-check("rebuild skips unchanged files", rebuild(files, repo, run, "m") == "built" and calls[1][-1:] == ["nixos/apps/picked.json"])
-check("picked_text sorts", (repo / "nixos/apps/picked.json").read_text() == '["firefox", "helix"]\n')
+files = {"nixos/core/username": "x\n", "nixos/apps/flatpak/picked.json": picked_text(["helix", "firefox"])}
+check("rebuild skips unchanged files", rebuild(files, repo, run, "m") == "built" and calls[1][-1:] == ["nixos/apps/flatpak/picked.json"])
+check("picked_text sorts", (repo / "nixos/apps/flatpak/picked.json").read_text() == '["firefox", "helix"]\n')
 
 repo = repo_with("x")
-(repo / "nixos/apps").mkdir(parents=True)
-(repo / "nixos/apps/picked.json").write_text("[]\n")
+(repo / "nixos/apps/flatpak").mkdir(parents=True)
+(repo / "nixos/apps/flatpak/picked.json").write_text("[]\n")
 calls, run = recorder([1])
-files = {"nixos/core/username": "y\n", "nixos/apps/picked.json": picked_text(["helix"])}
+files = {"nixos/core/username": "y\n", "nixos/apps/flatpak/picked.json": picked_text(["helix"])}
 check("rebuild failure returns failed", rebuild(files, repo, run, "m") == "failed")
 check(
     "rebuild failure restores every file",
-    (repo / "nixos/core/username").read_text() == "x\n" and (repo / "nixos/apps/picked.json").read_text() == "[]\n",
+    (repo / "nixos/core/username").read_text() == "x\n" and (repo / "nixos/apps/flatpak/picked.json").read_text() == "[]\n",
 )
 
 (home / ".config").mkdir()
@@ -126,7 +126,7 @@ ml = (home / ".config/mimeapps.list").read_text()
 check("set_defaults sets browser mimes", "x-scheme-handler/https=firefox.desktop;" in ml and "text/html=firefox.desktop;" in ml)
 check("set_defaults keeps other entries", "text/plain=foo.desktop;" in ml and "[Added Associations]" in ml)
 
-catalog = json.loads((Path(__file__).parents[2] / "apps/catalog.json").read_text())
+catalog = json.loads((Path(__file__).parents[2] / "apps/flatpak/catalog.json").read_text())
 for id, a in catalog.items():
     sources = [k for k in ("nix", "flatpak", "included") if k in a]
     check(f"catalog {id} has exactly one source", len(sources) == 1)
@@ -138,7 +138,7 @@ check("defaults: suite apps per kind", d["application/vnd.oasis.opendocument.spr
 check("defaults: none for unpicked", new_defaults(catalog, set()) == {})
 for id, a in catalog.items():
     check(f"catalog {id} defaults name known groups", all(g in MIME_GROUPS for gs in a.get("defaults", {}).values() for g in gs))
-picked = json.loads((Path(__file__).parents[2] / "apps/picked.json").read_text())
+picked = json.loads((Path(__file__).parents[2] / "apps/flatpak/picked.json").read_text())
 check("picked ids are in the catalog", all(i in catalog and not catalog[i].get("included") for i in picked))
 
 check("summary empty", install_summary([]).startswith("Pick what"))

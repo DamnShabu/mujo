@@ -1,6 +1,6 @@
 {
   # SearXNG in rootless podman: the backend of pi's web_search tool
-  # (apps/pi-searxng-search.ts). Socket-activated, so it costs nothing until
+  # (apps/pi/pi-searxng-search.ts). Socket-activated, so it costs nothing until
   # a search: the first connection to 127.0.0.1:8888 starts the container
   # (and pulls the image, the very first time), systemd-socket-proxyd
   # forwards to it, and both stop after 10 idle minutes.
@@ -8,7 +8,7 @@
   #   curl 'http://127.0.0.1:8888/search?q=nixos&format=json'
   #   journalctl --user -u searxng
   #
-  # Never before the unlock (security/data-lock.nix): the image lives on the
+  # Never before the unlock (security/data-lock/data-lock.nix): the image lives on the
   # data volume, and nothing of this user's runs on the empty home.
   flake.nixosModules.searxng = {
     config,

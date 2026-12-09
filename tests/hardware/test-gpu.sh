@@ -125,7 +125,7 @@ fi
 
 # Monitors are configured by connector name -- `video=DP-1:...` on the kernel
 # command line (nixos/hosts/main/_boot.nix) and the output keys of
-# modules/wrappers/niri-settings.json. Another card numbers its ports its own
+# modules/wrappers/niri/niri-settings.json. Another card numbers its ports its own
 # way, and a name with no monitor behind it is silently ignored: the screen
 # comes up at its default mode and position instead.
 mapfile -t connected < <(for s in /sys/class/drm/card*-*/status; do
@@ -143,7 +143,7 @@ check_connector() {
 for p in $(tr ' ' '\n' </proc/cmdline | sed -n 's/^video=\([A-Za-z]*-\([A-Za-z]-\)\{0,1\}[0-9][0-9]*\):.*/\1/p'); do
   check_connector "$p" "kernel video= parameter"
 done
-niri_settings="$(dirname -- "${BASH_SOURCE[0]}")/../../modules/wrappers/niri-settings.json"
+niri_settings="$(dirname -- "${BASH_SOURCE[0]}")/../../modules/wrappers/niri/niri-settings.json"
 if command -v jq >/dev/null && [ -r "$niri_settings" ]; then
   for o in $(jq -r '.outputs // {} | to_entries[] | select(.value.enabled != false) | .key' "$niri_settings"); do
     check_connector "$o" "niri-settings.json"

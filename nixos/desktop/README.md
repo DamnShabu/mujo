@@ -14,14 +14,14 @@ Graphical session configuration: `niri` + `yami` shell, GTK theming, `keyd` inpu
 | `plymouth/` | `nixos-mac-style.plymouth` theme definition and `images/` boot animation frames. |
 | `welcome.nix` | Packages and enables the user `welcome` service for first-boot setup. |
 | `welcome/` | `welcome.py` (GTK4/Libadwaita first-boot wizard) and `check.py` (offline self-check). |
-| `yami-data-unlock.patch` | Adds LUKS2 data-unlock and guest-login flow to `yami` lock screen (`shell/src/lock.rs`). |
-| `yami-dock-foot.patch` | Changes `yami` dock terminal launcher from `kitty` to `foot` (`shell/src/dock.rs`). |
-| `yami-games-nix.patch` | Resolves Steam Proton game PIDs behind `xwayland-satellite` for GameMode (`shell/src/gameboost.rs`). |
-| `yami-greet-guest.patch` | Adds the passwordless `guest` account button to `yami-greet` (`src/draw.rs`). |
-| `yami-greet-host.patch` | Includes `/etc/yami-greet/host.kdl` in `yami-greet` niri config (`src/kdl.rs`). |
-| `yami-lock-mods.patch` | Ignores stale `Ctrl` modifiers on `yami` lock screen password input (`shell/src/lock.rs`). |
-| `yami-mullvad.patch` | Adds native Mullvad VPN bar module and popup to `yami` (`shell/src/mullvad.rs`). |
-| `yami.nix` | Configures `yami` shell, `yami-greet`, `fish` recolor template, and applies `yami-*.patch`. |
+| `yami/yami-data-unlock.patch` | Adds LUKS2 data-unlock and guest-login flow to `yami` lock screen (`shell/src/lock.rs`). |
+| `yami/yami-dock-foot.patch` | Changes `yami` dock terminal launcher from `kitty` to `foot` (`shell/src/dock.rs`). |
+| `yami/yami-games-nix.patch` | Resolves Steam Proton game PIDs behind `xwayland-satellite` for GameMode (`shell/src/gameboost.rs`). |
+| `yami/yami-greet-guest.patch` | Adds the passwordless `guest` account button to `yami-greet` (`src/draw.rs`). |
+| `yami/yami-greet-host.patch` | Includes `/etc/yami-greet/host.kdl` in `yami-greet` niri config (`src/kdl.rs`). |
+| `yami/yami-lock-mods.patch` | Ignores stale `Ctrl` modifiers on `yami` lock screen password input (`shell/src/lock.rs`). |
+| `yami/yami-mullvad.patch` | Adds native Mullvad VPN bar module and popup to `yami` (`shell/src/mullvad.rs`). |
+| `yami/yami.nix` | Configures `yami` shell, `yami-greet`, `fish` recolor template, and applies `yami-*.patch`. |
 
 ## See also
 

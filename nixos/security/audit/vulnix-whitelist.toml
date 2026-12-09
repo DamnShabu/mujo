@@ -4,7 +4,7 @@
 # closure only (vulnix --system): prune names that leave it, and give every
 # entry without a permanent reason an `until`.
 # vulnix alone misses CVEs (grype found openssl's that it did not): see
-# security/audit.nix for the sbomnix + grype pass.
+# security/audit/audit.nix for the sbomnix + grype pass.
 # Format: ["<pname-version>"]
 
 ["ada-4.0.0"]

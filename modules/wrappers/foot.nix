@@ -21,7 +21,7 @@
           font = "Monocraft:size=15";
           pad = "8x8";
           # Colours come from yami, which rewrites this on every theme change
-          # (nixos/desktop/yami.nix); new windows pick them up. It must exist,
+          # (nixos/desktop/yami/yami.nix); new windows pick them up. It must exist,
           # or foot refuses the config: yami.nix creates it empty.
           include = "~/.config/foot/yami-colors.ini";
         }

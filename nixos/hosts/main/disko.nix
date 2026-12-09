@@ -29,7 +29,7 @@
             # per-boot random key; that key sits in RAM, so a suspended machine
             # gave it away with the pages. Swap is now zram (RAM) and, while
             # the data is open, a swapfile on the data volume
-            # (security/data-sleep.nix).
+            # (security/data-lock/data-sleep.nix).
             swap = {
               size = "16G";
             };
@@ -110,7 +110,7 @@
             };
             # The user's data (persistence.data/.cache), LUKS2 with the login
             # password. Boot never opens it: the lock screen does
-            # (nixos/security/data-lock.nix), which also mounts the two
+            # (nixos/security/data-lock/data-lock.nix), which also mounts the two
             # subvolumes, so there are no mountpoints here. disko asks for the
             # password when it formats.
             data = {

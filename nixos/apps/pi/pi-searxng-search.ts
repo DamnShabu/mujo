@@ -1,5 +1,5 @@
 
-// Appended to pi-config's web-search/index.ts by nixos/apps/pi.nix: swaps the
+// Appended to pi-config's web-search/index.ts by nixos/apps/pi/pi.nix: swaps the
 // Google Custom Search backend for the local SearXNG (services/searxng.nix).
 // No credentials; SEARXNG_URL overrides the address.
 const SEARXNG_URL = process.env.SEARXNG_URL ?? "http://127.0.0.1:8888";

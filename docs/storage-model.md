@@ -81,8 +81,8 @@ Btrfs snapshots retain deleted file contents in older subvolume trees. Do not en
 | Item | Details | Source |
 | :--- | :--- | :--- |
 | Disk & LVM layout | `tmpfs` `/` (`size=25%`), `btrfs_vg/root` (512G), `btrfs_vg/data` (LUKS2, `100%FREE`) | `nixos/hosts/main/disko.nix` |
-| Persistence options | `persistence.{data,cache,plain}` and system `persistence.{directories,files}` | `nixos/core/base.nix`, `nixos/core/impermanence.nix` |
-| Unlock & `0700` guard | Defers `userdata`/`usercache`/`sbctl` mounts until unlock; sets `0700` on `userplain` | `nixos/security/data-lock.nix` |
-| Suspend swap & wipe | Freezes app cgroups, swaps to `/persist/usercache/swapfile`, runs `luksSuspend` | `nixos/security/data-sleep.nix` |
+| Persistence options | `persistence.{data,cache,plain}` and system `persistence.{directories,files}` | `nixos/core/base.nix`, `nixos/core/impermanence/impermanence.nix` |
+| Unlock & `0700` guard | Defers `userdata`/`usercache`/`sbctl` mounts until unlock; sets `0700` on `userplain` | `nixos/security/data-lock/data-lock.nix` |
+| Suspend swap & wipe | Freezes app cgroups, swaps to `/persist/usercache/swapfile`, runs `luksSuspend` | `nixos/security/data-lock/data-sleep.nix` |
 | Swap, coredump, audit | `security.mujo.storage.encryptedSwap`, coredump limits, `mujo-inventory` | `nixos/security/storage.nix` |
 | `zram` sysctls | `vm.swappiness = 150`, `vm.page-cluster = 0` | `nixos/hosts/main/_boot.nix` |

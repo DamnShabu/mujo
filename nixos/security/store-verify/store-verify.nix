@@ -48,7 +48,7 @@
         if [ ! -e "$key" ]; then
           (umask 077; openssl genpkey -algorithm ed25519 -out "$key")
           echo "mujo-store: new signing key; put its public half in the repo:" >&2
-          echo "  sudo openssl pkey -in $key -pubout > nixos/security/store-verify.pub" >&2
+          echo "  sudo openssl pkey -in $key -pubout > nixos/security/store-verify/store-verify.pub" >&2
         fi
         cd /
         install -d -m 755 ${dir}

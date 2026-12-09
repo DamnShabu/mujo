@@ -1,7 +1,7 @@
 # herdr: terminal multiplexer for coding agents. pi's subagents split herdr
 # panes when pi runs inside one (patch in pi.nix), and pi reports its
 # working/idle state to herdr's sidebar (herdr's own pi integration, also in
-# pi.nix). `herdr-new` (Mod+Shift+A, modules/wrappers/niri.nix) opens a new
+# pi.nix). `herdr-new` (Mod+Shift+A, modules/wrappers/niri/niri.nix) opens a new
 # herdr workspace in ~ with a plain shell.
 {self, ...}: {
   flake.nixosModules.herdr = {pkgs, ...}: let

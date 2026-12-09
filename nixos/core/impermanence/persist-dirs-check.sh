@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-perl_script="$repo_root/nixos/core/_persist-dirs.pl"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+perl_script="$repo_root/nixos/core/impermanence/_persist-dirs.pl"
 
 impermanence_src="$(nix eval --raw --impure --expr "(builtins.getFlake \"$repo_root\").inputs.impermanence.outPath")"
 create_dirs_bash="$impermanence_src/create-directories.bash"

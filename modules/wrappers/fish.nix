@@ -26,7 +26,7 @@
             set -l last_status $status
 
             # Colours from yami's palette: its recolor writes them from the
-            # template in nixos/desktop/yami.nix, re-read here when it changes,
+            # template in nixos/desktop/yami/yami.nix, re-read here when it changes,
             # so a theme change retints open shells too. Until it has, the
             # terminal's ANSI colours, which yami also sets (foot).
             set -l yami_colors ~/.config/fish/yami-colors.fish

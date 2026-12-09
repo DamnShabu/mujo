@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # passwd changes the data volume's password with the login password
-# (nixos/security/data-lock.nix), in the VM of gui.sh, freshly booted:
+# (nixos/security/data-lock/data-lock.nix), in the VM of gui.sh, freshly booted:
 #
 #   bash tests/vm/gui.sh DIR &   # wait for it to boot
 #   bash tests/vm/passwd-sync.sh DIR

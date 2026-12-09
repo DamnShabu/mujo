@@ -126,8 +126,8 @@ say so, or correct the doc and say so.
 
 Gate: `nix flake check` green, `bash tests/vm/run.sh` passes,
 `python3 nixos/apps/tryx/check.py`, `python3 nixos/desktop/welcome/check.py`,
-`python3 nixos/apps/pi-agy-on-stop-check.py`, `python3 nixos/security/sentry/check.py`,
-and `bash nixos/security/store-verify-check.sh` pass.
+`python3 nixos/apps/pi/pi-agy-on-stop-check.py`, `python3 nixos/security/sentry/check.py`,
+and `bash nixos/security/store-verify/store-verify-check.sh` pass.
 
 **Phase 3 — Structure.** Split what is too large to hold in one head, along
 responsibility seams, not line counts — a 900-line file with one job stays.
@@ -183,7 +183,7 @@ with single responsibilities.
 **Python.** Type hints on public functions, `subprocess` always with a timeout,
 `pathlib` over string paths, explicit exception types. The existing self-check
 scripts (`nixos/apps/tryx/check.py`, `nixos/desktop/welcome/check.py`,
-`nixos/apps/pi-agy-on-stop-check.py`, `nixos/security/sentry/check.py`) are the pattern — non-trivial
+`nixos/apps/pi/pi-agy-on-stop-check.py`, `nixos/security/sentry/check.py`) are the pattern — non-trivial
 new logic leaves one runnable check behind, no framework.
 
 **Tests.** `tests/lib.sh` holds the shared assertions; use them. Tests probe the
@@ -200,9 +200,9 @@ bash tests/vm/run.sh                             # host config in a throwaway VM
 bash tests/run-all-tests.sh                      # probes the RUNNING system
 python3 nixos/apps/tryx/check.py
 python3 nixos/desktop/welcome/check.py
-python3 nixos/apps/pi-agy-on-stop-check.py
+python3 nixos/apps/pi/pi-agy-on-stop-check.py
 python3 nixos/security/sentry/check.py
-bash nixos/security/store-verify-check.sh
+bash nixos/security/store-verify/store-verify-check.sh
 nix path-info -Sh .#nixosConfigurations.main.config.system.build.toplevel
 ```
 

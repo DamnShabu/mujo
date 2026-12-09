@@ -15,8 +15,8 @@ from pathlib import Path
 USERNAME_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 RESERVED = {"root", "nobody", "daemon", "bin", "sys", "nixbld", "messagebus", "systemd-network", "sddm"}
 USERNAME_FILE = "nixos/core/username"
-CATALOG_FILE = "nixos/apps/catalog.json"
-PICKED_FILE = "nixos/apps/picked.json"
+CATALOG_FILE = "nixos/apps/flatpak/catalog.json"
+PICKED_FILE = "nixos/apps/flatpak/picked.json"
 
 
 def valid_username(name):

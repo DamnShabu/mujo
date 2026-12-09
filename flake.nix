@@ -6,7 +6,7 @@
     # `nix flake lock --update-input unstable`.
     unstable.url = "github:nixos/nixpkgs/nixos-unstable";
 
-    # pi's preset (nixos/apps/pi.nix): copied pieces, not pi packages, so
+    # pi's preset (nixos/apps/pi/pi.nix): copied pieces, not pi packages, so
     # nothing is installed with npm at runtime.
     pi-config = {
       url = "github:amosblomqvist/pi-config";
@@ -84,7 +84,7 @@
       inputs.flake-parts.follows = "flake-parts";
     };
 
-    # yami, the shell for now (nixos/desktop/yami.nix). Pinned to a rev: a
+    # yami, the shell for now (nixos/desktop/yami/yami.nix). Pinned to a rev: a
     # young single-maintainer repo that supplies the lock screen (it gets the
     # data's password), the greeter, the polkit agent and a NixOS module, so
     # `nix flake update` must not move it unread. To bump: read the diff,
@@ -94,7 +94,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # yami's niri: patches for niri v26.04 and the smithay it pins, built
-    # in modules/wrappers/niri.nix. Pinned to a rev for the same reason as yami.
+    # in modules/wrappers/niri/niri.nix. Pinned to a rev for the same reason as yami.
     yami-niri = {
       url = "github:Trendorin/yami-niri/b2fd6f6df7b088c74bdf357ad9d679aef78ec527";
       flake = false;

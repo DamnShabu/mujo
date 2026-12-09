@@ -92,7 +92,7 @@ In `tests/redteam/` and `tests/vm/gui-attack.sh`, checks run attacks from an unp
 | Path | Command | What it checks |
 | :--- | :--- | :--- |
 | `nixos/security/sentry/check.py` | `python3 nixos/security/sentry/check.py` | `mujo-sentry` scorer: normal typing/mouse pass; injectors, jigglers, wrong passwords, and new input devices trip |
-| `nixos/security/store-verify-check.sh` | `bash nixos/security/store-verify-check.sh` | Signs `nixosConfigurations.main` and runs `mujo-store-verify` in a `bwrap` initrd against clean and tampered copies |
+| `nixos/security/store-verify/store-verify-check.sh` | `bash nixos/security/store-verify/store-verify-check.sh` | Signs `nixosConfigurations.main` and runs `mujo-store-verify` in a `bwrap` initrd against clean and tampered copies |
 
 ## Reference
 

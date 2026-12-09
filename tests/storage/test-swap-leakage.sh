@@ -19,7 +19,7 @@ while read -r dev _; do
   if [[ $name == zram* ]]; then
     pass "$dev is zram (RAM-backed, gone at power-off)"
   elif [ "$dev" = /persist/usercache/swapfile ]; then
-    pass "$dev is on the LUKS data volume (security/data-sleep.nix)"
+    pass "$dev is on the LUKS data volume (security/data-lock/data-sleep.nix)"
   elif [ -e "/sys/class/block/$name/dm/uuid" ] &&
     grep -q '^CRYPT-' "/sys/class/block/$name/dm/uuid" 2>/dev/null; then
     pass "$dev is a dm-crypt mapping (encrypted swap)"
