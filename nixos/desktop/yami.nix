@@ -53,9 +53,22 @@
     '';
   in {
     imports = [inputs.yami.nixosModules.default];
+    # fuzzel (cliphist's picker) draws SVG icons with librsvg, already in the closure, not resvg (-41 MiB)
+    nixpkgs.overlays = [
+      (_: prev: {
+        fuzzel = prev.fuzzel.override {svgBackend = "librsvg";};
+        # yami puts xwayland-satellite in PATH; patch it like niri's (modules/wrappers/niri.nix) so it is one package, not two.
+        xwayland-satellite = prev.xwayland-satellite.overrideAttrs (old: {
+          patches = (old.patches or []) ++ [../../modules/wrappers/xwayland-satellite-first-seat.patch];
+        });
+      })
+    ];
 
     programs.yami = {
       enable = true;
+      # No qt6ct: no Nix-installed Qt GUI app is left (moonlight is a Flatpak,
+      # openrgb runs headless); it kept ~300 MiB of Qt in the closure. adw-gtk3 is in gtk.nix.
+      appTheme = false;
       # Its lock screen with a "data locked" mode (yami-data-unlock.patch):
       # while /run/mujo/data-locked exists, the password goes to
       # mujo-data-unlock, which opens the encrypted data, and "guest" logs
@@ -119,7 +132,11 @@
       });
 
     # What `apps` brings that yami-files uses: video thumbnails, bsdtar.
-    environment.systemPackages = [pkgs.ffmpegthumbnailer pkgs.libarchive];
+    # Use the closure's ffmpeg instead of ffmpeg-headless.
+    environment.systemPackages = [
+      (pkgs.ffmpegthumbnailer.override {ffmpeg-headless = pkgs.ffmpeg;})
+      pkgs.libarchive
+    ];
 
     # The shell as a user service: upholds= starts it at login
     # and again on every switch if it is not running (a crash, `yami msg
@@ -149,9 +166,11 @@
           # niri on its locked config (data-lock.nix) starts no copy: the
           # lock screen goes up now, not after the wait below.
           [ -e "$XDG_RUNTIME_DIR/mujo-niri-locked" ] && exit 0
-          # ponytail: fixed 5s wait for niri's copy, also paid on a restart
-          # with no shell running (crash, `yami msg quit`).
-          for _ in $(seq 50); do ${shell} msg ping >/dev/null 2>&1 && break; sleep 0.1; done
+          # niri starts its copy only when it starts: older than 10 s, there is none to wait for.
+          age=$(${pkgs.procps}/bin/ps -o etimes= -p "$(${pkgs.systemd}/bin/systemctl --user show -p MainPID --value niri.service)" 2>/dev/null)
+          if [ "''${age:-0}" -lt 10 ] 2>/dev/null; then
+            for _ in $(seq 50); do ${shell} msg ping >/dev/null 2>&1 && break; sleep 0.1; done
+          fi
           ${shell} msg quit >/dev/null 2>&1 || exit 0
           for _ in $(seq 50); do ${shell} msg ping >/dev/null 2>&1 || exit 0; sleep 0.1; done
         '';

@@ -593,7 +593,7 @@ card_top_lines() {
     left_styled+="${ANSI_MUTED} · ${ANSI_YELLOW}${ANSI_BOLD}DEMO${ANSI_RST}"
     left_len=$((left_len + 7))
   fi
-  right_plain=$(printf '%02d/11 %s' "$num" "${title^^}")
+  right_plain=$(printf '%02d/12 %s' "$num" "${title^^}")
   right_styled="${ANSI_FG}${ANSI_BOLD}${right_plain}${ANSI_RST}"
   local gap=$((INNER_W - left_len - ${#right_plain}))
   [ "$gap" -lt 1 ] && gap=1
@@ -679,7 +679,7 @@ card_body_lines() {
 begin_step() {
   local num="$1" title="$2" subtitle="${3:-}"
   term_size
-  step="STEP ${num}/11 · ${title^^}"
+  step="STEP ${num}/12 · ${title^^}"
   printf '\033[2J\033[H' >&2
   draw_top_margin 13
   card_top_lines "$num" "$title" "$ANSI_ACCENT"
@@ -698,7 +698,7 @@ open_card() {
   CARD_NUM="$1" CARD_TITLE="$2" CARD_COLOR="$3" CARD_EST="$4"
   shift 4
   CARD_BODY=("$@")
-  step="STEP ${CARD_NUM}/11 · ${CARD_TITLE^^}"
+  step="STEP ${CARD_NUM}/12 · ${CARD_TITLE^^}"
   redraw_card
 }
 
@@ -725,7 +725,7 @@ read_key() {
 
 ui_confirm() {
   local border_ansi="$1" prompt="$2"
-  local sel=0 key=""
+  local sel="${3:-0}" key="" # 3rd arg 1: No preselected
   printf '\033[?25l' >&2
   while true; do
     printf '\033[?2026h' >&2 # one frame, shown whole (sync output)
@@ -965,6 +965,7 @@ bg_wait() {
 }
 
 cleanup() {
+  trap - ERR
   set +e
   [ -t 2 ] && printf '\033[r\033[?25h' >&2
   if [ -n "$BG_PID" ]; then
@@ -986,6 +987,7 @@ cleanup() {
   [ -n "$pwfile" ] && rm -f "$pwfile"
   [ -n "$workdir" ] && rm -rf "$workdir"
   [ -n "$demo_mnt" ] && rm -rf "$demo_mnt"
+  return 0
 }
 
 on_err() {
@@ -1148,7 +1150,56 @@ printf '%s' "$pw" > "$pwfile"
 umask "$umask_old"
 unset pw pw2
 
-# 5. Summary + typed confirmation
+# 5. Features (defaults match the generic host: Wi-Fi + Mullvad on, Bluetooth off)
+feat_note="Hardware and services for the installed system."
+open_card 5 "Features" "$MUJO_ACCENT" 15 "$feat_note"
+wifi=0 ssid="" wifi_pass="" bt=0 mullvad=0
+ui_confirm "$CARD_BORDER_ANSI" "Enable Wi-Fi (iwd)?" && wifi=1
+ask_wifi_pass() {
+  err_msg=""
+  while true; do
+    ui_input "$CARD_BORDER_ANSI" "Empty for an open network." "Wi-Fi password for $ssid: " "password" "" "$err_msg"
+    wifi_pass="$UI_RESULT"
+    [ -z "$wifi_pass" ] || { [ "${#wifi_pass}" -ge 8 ] && [ "${#wifi_pass}" -le 63 ]; } || [[ "$wifi_pass" =~ ^[0-9a-fA-F]{64}$ ]] && break
+    err_msg="WPA password must be 8-63 characters."
+  done
+}
+# The Wi-Fi this live USB is on (NixOS ISOs use NetworkManager). Root reads
+# system-stored secrets; a desktop-keyring one (psk-flags=1) comes back empty
+# and is asked for. Only open and WPA/SAE-PSK networks: iwd has no WEP, and
+# enterprise (802.1X) needs certificates this doesn't copy.
+live_ssid="" live_pass="" live_open=0
+if [ "$wifi" = 1 ] && command -v nmcli >/dev/null; then
+  live_uuid=$(nmcli -g UUID,TYPE connection show --active 2>/dev/null | awk -F: '$2 == "802-11-wireless" {print $1; exit}') || true
+  if [ -n "$live_uuid" ]; then
+    live_km=$(nmcli --escape no -g 802-11-wireless-security.key-mgmt connection show "$live_uuid" 2>/dev/null) || true
+    case "$live_km" in
+      "") live_open=1 ;;
+      wpa-psk | sae) live_pass=$(nmcli --escape no -s -g 802-11-wireless-security.psk connection show "$live_uuid" 2>/dev/null) || true ;;
+      *) live_uuid="" ;;
+    esac
+    [ -z "$live_uuid" ] || live_ssid=$(nmcli --escape no -g 802-11-wireless.ssid connection show "$live_uuid" 2>/dev/null) || true
+  fi
+fi
+if [ -n "$live_ssid" ] && ui_confirm "$CARD_BORDER_ANSI" "Copy Wi-Fi \"$live_ssid\" from this USB?"; then
+  ssid="$live_ssid" wifi_pass="$live_pass"
+  [ "$live_open" = 1 ] || [ -n "$wifi_pass" ] || ask_wifi_pass
+elif [ "$wifi" = 1 ] && ui_confirm "$CARD_BORDER_ANSI" "Set up a Wi-Fi network now?" 1; then
+  err_msg=""
+  while true; do
+    ui_input "$CARD_BORDER_ANSI" "" "Network name (SSID): " "text" "" "$err_msg"
+    ssid="$UI_RESULT"
+    [ -n "$ssid" ] && [ "$(printf %s "$ssid" | wc -c)" -le 32 ] && break
+    err_msg="SSID must be 1-32 bytes."
+  done
+  ask_wifi_pass
+fi
+unset live_pass
+ui_confirm "$CARD_BORDER_ANSI" "Enable Bluetooth?" 1 && bt=1
+ui_confirm "$CARD_BORDER_ANSI" "Enable Mullvad VPN?" && mullvad=1
+onoff() { if [ "$1" = 1 ]; then echo on; else echo off; fi; }
+
+# 6. Summary + typed confirmation
 disk_base=$(basename "$disk_dev")
 confirm_warn="ALL DATA ON $disk_dev WILL BE DESTROYED."
 summary_lines=(
@@ -1156,26 +1207,27 @@ summary_lines=(
   "By-ID:    $target_dev"
   "Username: $username (home: /home/user)"
   "Layout:   tmpfs /, 40%VG system, LUKS2 encrypted data"
+  "Features: Wi-Fi $(onoff "$wifi")${ssid:+ ($ssid)}, Bluetooth $(onoff "$bt"), Mullvad $(onoff "$mullvad")"
 )
 [ "$bios" = 1 ] && summary_lines+=("Boot:     Legacy BIOS (GRUB; Secure Boot & store-verify off)")
 summary_lines+=("${confirm_warn}"$'\x1f'"${ANSI_RED}${ANSI_BOLD}${confirm_warn}${ANSI_RST}")
-open_card 5 "Confirm" "$MUJO_YELLOW" 17 "${summary_lines[@]}"
+open_card 6 "Confirm" "$MUJO_YELLOW" 17 "${summary_lines[@]}"
 ui_input "$CARD_BORDER_ANSI" "Type '$disk_base' to confirm wiping $disk_dev:" "> " "placeholder" "$disk_base"
 confirm="$UI_RESULT"
 if [ "$confirm" != "$disk_base" ]; then
   die "Confirmation '$confirm' did not match '$disk_base'. Nothing was modified."
 fi
 
-# 6. Prepare writable flake copy
+# 7. Prepare writable flake copy
 if ! command -v disko >/dev/null; then
-  open_card 6 "Prepare flake" "$MUJO_ACCENT" 10 "Fetching the installer's tools (disko, sbctl, ...)."
+  open_card 7 "Prepare flake" "$MUJO_ACCENT" 10 "Fetching the installer's tools (disko, sbctl, ...)."
   bg_wait tools-done "Downloading..." || true
   [ -s "$BG_DIR/tools" ] && PATH="$(cat "$BG_DIR/tools")/bin:$PATH"
   if ! command -v disko >/dev/null || ! command -v jq >/dev/null; then
     die "Could not download the installer's tools (see $LOG_FILE)."
   fi
 fi
-begin_step 6 "Prepare flake" "Generating hardware configuration for this machine..."
+begin_step 7 "Prepare flake" "Generating hardware configuration for this machine..."
 workdir=$(mktemp -d /tmp/mujo-install.XXXXXX)
 cp -a "$MUJO_FLAKE"/. "$workdir"/
 chmod -R u+w "$workdir"
@@ -1192,6 +1244,13 @@ if [ "$bios" = 1 ]; then
   boot.loader.grub.efiInstallAsRemovable = lib.mkForce false;
 "
 fi
+# Only non-defaults (nixos/hosts/generic/configuration.nix, services/mullvad.nix).
+[ "$wifi" = 1 ] || machine_boot+="  networking.wireless.iwd.enable = false;
+"
+[ "$bt" = 0 ] || machine_boot+="  hardware.bluetooth.enable = true;
+"
+[ "$mullvad" = 1 ] || machine_boot+="  services.mullvad-vpn.enable = false;
+"
 cat > "$workdir/nixos/hosts/generic/_machine.nix" <<EOF
 $machine_header
   imports = [
@@ -1206,8 +1265,8 @@ EOF
 git -C "$workdir" init -q
 git -C "$workdir" add -A
 
-# 7. Partition, format, mount
-begin_step 7 "Partition & format"
+# 8. Partition, format, mount
+begin_step 8 "Partition & format"
 run_logged "Running disko (destroy, format, mount)" \
   priv disko --mode destroy,format,mount --yes-wipe-all-disks --flake "$workdir#generic"
 
@@ -1216,14 +1275,34 @@ grep -v 'lvs\.data\.content\.passwordFile' "$workdir/nixos/hosts/generic/_machin
 mv "$workdir/nixos/hosts/generic/_machine.nix.tmp" "$workdir/nixos/hosts/generic/_machine.nix"
 git -C "$workdir" add -A
 
-# 8. Login password hash
-begin_step 8 "Password hash" "Writing yescrypt password hash to $MNT_ROOT/persist/passwd..."
+# 9. Login password hash
+begin_step 9 "Password hash" "Writing yescrypt password hash to $MNT_ROOT/persist/passwd..."
 priv install -d -m 755 "$MNT_ROOT/persist"
 priv write_passwd "$pwfile" "$MNT_ROOT/persist/passwd"
 priv chmod 600 "$MNT_ROOT/persist/passwd"
 
-# 9. Encrypted userdata: signing keys + repo copy
-begin_step 9 "Encrypted userdata" "Preparing signing keys and copying repo..."
+# iwd profile on the plain system persist (/var/lib/iwd): Wi-Fi works before unlock.
+# Root writes it in real mode; in demo MNT_ROOT is a /tmp dir. printf is a builtin: the password never hits argv.
+if [ -n "$ssid" ]; then
+  iwd_dir="$MNT_ROOT/persist/system/var/lib/iwd"
+  if [[ "$ssid" =~ ^[A-Za-z0-9_-]+$ ]]; then iwd_name="$ssid"; else iwd_name="=$(printf %s "$ssid" | od -An -tx1 | tr -d ' \n')"; fi
+  install -d -m 700 "$iwd_dir"
+  (
+    umask 077
+    if [ -n "$wifi_pass" ]; then
+      # A 64-hex key is the raw PSK (NetworkManager may store that), not a passphrase.
+      iwd_key=Passphrase
+      [[ "$wifi_pass" =~ ^[0-9a-fA-F]{64}$ ]] && iwd_key=PreSharedKey
+      printf '[Security]\n%s=%s\n' "$iwd_key" "$wifi_pass" > "$iwd_dir/$iwd_name.psk"
+    else
+      : > "$iwd_dir/$iwd_name.open"
+    fi
+  )
+fi
+unset wifi_pass
+
+# 10. Encrypted userdata: signing keys + repo copy
+begin_step 10 "Encrypted userdata" "Preparing signing keys and copying repo..."
 if [ "$DEMO" = 1 ] || [ ! -e /dev/mapper/data ]; then
   priv cryptsetup open --allow-discards --key-file="$pwfile" /dev/btrfs_vg/data data >> "$LOG_FILE" 2>&1
 fi
@@ -1255,12 +1334,12 @@ if [ "$bios" = 0 ]; then
   priv mount --bind "$ud/sbctl" "$MNT_ROOT/var/lib/sbctl"
 fi
 
-# 10. Install NixOS
+# 11. Install NixOS
 # Built here first, the way nixos-install builds a flake (--store, auto?trusted=1),
 # so its progress shows in the card (build_view); nixos-install then only sets the
 # profile and installs the bootloader.
 build_t0=$(date +%s)
-begin_step 10 "Install NixOS"
+begin_step 11 "Install NixOS"
 if [ "$DEMO" = 1 ]; then
   demo_build_stream 2>&1 >/dev/null | build_events | build_view
   system=/nix/store/demo-nixos-system
@@ -1272,14 +1351,14 @@ else
   system=$(readlink -f "$sys_link")
 fi
 built_in=$(fmt_elapsed "$build_t0")
-begin_step 10 "Install NixOS"
+begin_step 11 "Install NixOS"
 built_plain="$CHK SYSTEM BUILT · $built_in"
 card_row "$ANSI_ACCENT" "$built_plain" "${ANSI_GREEN}${ANSI_BOLD}${built_plain}${ANSI_RST}"
 run_logged "Installing bootloader" \
   priv nixos-install --system "$system" --root "$MNT_ROOT" --no-root-passwd --no-channel-copy
 
-# 11. Unmount & Done
-begin_step 11 "Finish" "Unmounting filesystems and locking encrypted volume..."
+# 12. Unmount & Done
+begin_step 12 "Finish" "Unmounting filesystems and locking encrypted volume..."
 if [ "$DEMO" = 1 ]; then
   priv umount "$MNT_ROOT/var/lib/sbctl"
 else
@@ -1303,7 +1382,7 @@ done_lines=(
   "1. Remove the USB stick and restart."
   "2. Enter your password at the lock screen: it unlocks your data."
 )
-open_card 11 "Finish" "$MUJO_GREEN" $((${#done_lines[@]} + 9)) "${done_lines[@]}"
+open_card 12 "Finish" "$MUJO_GREEN" $((${#done_lines[@]} + 9)) "${done_lines[@]}"
 if ui_confirm "$CARD_BORDER_ANSI" "Reboot now?"; then
   priv systemctl reboot
 fi

@@ -1,5 +1,6 @@
 {
-  "brave-origin": {"name": "Brave Origin", "icon": "brave-origin", "category": "Browser", "included": true},
+  "helium": {"name": "Helium", "icon": "helium", "category": "Browser", "included": true},
+  "brave-origin": {"name": "Brave Origin", "icon": "brave-origin", "category": "Browser", "nix": "brave-origin", "persist": [".config/BraveSoftware"]},
   "firefox": {"name": "Firefox", "icon": "firefox", "category": "Browser", "nix": "firefox", "persist": [".mozilla"], "defaults": {"firefox.desktop": ["browser"]}},
   "chromium": {"name": "Chromium", "icon": "chromium", "category": "Browser", "nix": "chromium", "persist": [".config/chromium"], "defaults": {"chromium-browser.desktop": ["browser"]}},
   "brave": {"name": "Brave", "icon": "brave-browser", "category": "Browser", "nix": "brave", "persist": [".config/BraveSoftware"], "defaults": {"brave-browser.desktop": ["browser"]}},

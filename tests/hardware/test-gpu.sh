@@ -76,14 +76,13 @@ else
   fail "no usable render node for $slot (got '${render:-none}')"
 fi
 
-for icd in /run/opengl-driver/share/vulkan/icd.d/radeon_icd.x86_64.json \
-  /run/opengl-driver-32/share/vulkan/icd.d/radeon_icd.i686.json; do
-  if [ -e "$icd" ]; then
-    pass "RADV ICD present: $icd"
-  else
-    fail "RADV ICD missing: $icd (hardware.graphics.enable/enable32Bit)"
-  fi
-done
+# 64-bit only: Steam is a Flatpak and brings its own 32-bit Mesa.
+icd=/run/opengl-driver/share/vulkan/icd.d/radeon_icd.x86_64.json
+if [ -e "$icd" ]; then
+  pass "RADV ICD present: $icd"
+else
+  fail "RADV ICD missing: $icd (hardware.graphics.enable)"
+fi
 
 # Resizable BAR: without it the CPU sees a 256 MiB window into VRAM and every
 # larger upload is staged through it.

@@ -1,4 +1,4 @@
-{
+{self, ...}: {
   # First-boot wizard (welcome/welcome.py): username, profile picture, apps to
   # install (nixos/apps/catalog.json -> picked.json; picks become the defaults).
   # Starts with the session until it writes ~/.local/state/welcome/done;
@@ -25,7 +25,7 @@
       after = ["graphical-session.target"];
       unitConfig.ConditionPathExists = "!%h/.local/state/welcome/done";
       # sudo is the setuid wrapper; git commits the rename.
-      path = [pkgs.git "/run/wrappers" "/run/current-system/sw"];
+      path = [self.packages.${pkgs.stdenv.hostPlatform.system}.git "/run/wrappers" "/run/current-system/sw"];
       serviceConfig = {
         Type = "simple";
         ExecStart = "${welcome}/bin/welcome";

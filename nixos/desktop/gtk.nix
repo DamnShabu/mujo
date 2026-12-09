@@ -31,6 +31,7 @@
       gtk-xft-hinting = 1
       gtk-xft-hintstyle = hintslight
       gtk-xft-rgba = rgb
+      gtk-recent-files-enabled = 0
     '';
   in {
     environment = {
@@ -67,6 +68,9 @@
                     font-antialiasing = "rgba";
                     font-hinting = "slight";
                     font-rgba-order = "rgb";
+                  };
+                  "org/gnome/desktop/privacy" = {
+                    remember-recent-files = false;
                   };
                 };
               }

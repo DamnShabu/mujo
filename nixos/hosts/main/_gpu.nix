@@ -23,8 +23,71 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }: {
+  # Build Mesa without LLVM (-520 MiB closure): no llvmpipe/lavapipe/rusticl.
+  hardware.graphics.package =
+    (pkgs.mesa.override {
+      galliumDrivers = [
+        "radeonsi"
+        "virgl"
+        "zink"
+        "softpipe"
+      ];
+      vulkanDrivers = [
+        "amd"
+        "virtio"
+      ];
+    }).overrideAttrs (old: {
+      preConfigure = "";
+      mesonFlags =
+        (builtins.filter (
+            f:
+              !(lib.hasPrefix "-Dclang-libdir=" f
+                || lib.hasPrefix "-Dgallium-rusticl=" f
+                || lib.hasPrefix "-Dgallium-rusticl-enable-drivers=" f
+                || lib.hasPrefix "-Dinstall-mesa-clc=" f
+                || lib.hasPrefix "-Dinstall-precomp-compiler=" f
+                || lib.hasPrefix "-Dtools=" f)
+          )
+          old.mesonFlags)
+        ++ [
+          (lib.mesonEnable "llvm" false)
+          (lib.mesonBool "amd-use-llvm" false)
+          (lib.mesonBool "gallium-rusticl" false)
+        ];
+      buildInputs =
+        builtins.filter (
+          p:
+            !builtins.elem p [
+              pkgs.mesa.llvmPackages.clang
+              pkgs.mesa.llvmPackages.clang-unwrapped
+              pkgs.mesa.llvmPackages.libllvm
+              pkgs.mesa-libclc
+              pkgs.spirv-llvm-translator
+            ]
+        )
+        old.buildInputs;
+      postInstall =
+        (builtins.replaceStrings [
+            ''
+              mkdir -p $opencl/etc/OpenCL/vendors/
+              echo $opencl/lib/libRusticlOpenCL.so > $opencl/etc/OpenCL/vendors/rusticl.icd''
+          ] [
+            "mkdir -p $opencl"
+          ]
+          old.postInstall)
+        + "\nmkdir -p $cross_tools\n";
+      postFixup =
+        builtins.replaceStrings [
+          "$opencl/lib/libRusticlOpenCL.so"
+        ] [
+          ""
+        ]
+        old.postFixup;
+    });
+
   # Early KMS: amdgpu binds in the initrd, so Plymouth and the console come up
   # at the panel's native mode instead of on the firmware framebuffer.
   hardware.amdgpu.initrd.enable = true;

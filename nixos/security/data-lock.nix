@@ -181,6 +181,9 @@
       overrideStrategy = "asDropin";
       # the journal's name for it, not the start script's
       serviceConfig.SyslogIdentifier = "niri";
+      # niri's xwayland-satellite logs every X property change at debug, hardcoded
+      # (~40k lines/h); it filled the 200M journal and evicted each boot's start.
+      serviceConfig.LogLevelMax = "info";
       serviceConfig.ExecStart = [
         ""
         (pkgs.writeShellScript "niri-session-start" ''
@@ -366,6 +369,8 @@
         // {
           Type = "oneshot";
           RemainAfterExit = true;
+          # swapoff and the close must not be cut by the 10 s default (system-preferences.nix)
+          TimeoutStopSec = "90s";
           ExecStart = "${pkgs.coreutils}/bin/true";
           # pkill of the user's leftovers
           CapabilityBoundingSet = helperSandbox.CapabilityBoundingSet ++ ["CAP_KILL"];
@@ -383,6 +388,10 @@
             for _ in $(seq 50); do pgrep -u ${user} >/dev/null || break; sleep 0.1; done
             # the swapfile off before the unmount, once its pages' owners are gone (data-sleep.nix)
             systemctl start mujo-data-wake.service || true
+            # Shutdown: the mounts' stop jobs are queued after this unit, so
+            # waiting on them deadlocked until the 90 s timeout. systemd
+            # unmounts them next and systemd-shutdown detaches the dm device.
+            [ "$(systemctl is-system-running)" = stopping ] && exit 0
             if systemctl stop mujo-data.target ${lib.escapeShellArgs (homeUnits ++ storeMounts)} &&
               { cryptsetup close data || dmsetup remove data; }; then
               exit 0
@@ -414,6 +423,7 @@
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        TimeoutStopSec = "90s";
         ExecStart = "${pkgs.coreutils}/bin/true";
         ExecStop = "${pkgs.systemd}/bin/systemctl start mujo-data-drop.service";
       };
@@ -508,6 +518,8 @@
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        # the wipe must finish, not be cut by the 10 s default
+        TimeoutStopSec = "90s";
         # the lock screen's request, used up
         ExecStart = "${pkgs.coreutils}/bin/rm -f /run/mujo/guest-next";
         ExecStop = pkgs.writeShellScript "mujo-guest-wipe" ''

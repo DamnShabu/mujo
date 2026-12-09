@@ -1,10 +1,21 @@
 {inputs, ...}: {
   flake.nixosModules.impermanence = {
     lib,
+    pkgs,
     config,
+    options,
     ...
   }: let
     cfg = config.persistence;
+    # Run all persistence dir entries in one perl process instead of ~100 bash+coreutils spawns (~2 s boot saving).
+    upstreamRunner =
+      (lib.findFirst
+        (d: d.value ? createPersistentStorageDirs && d.value ? persist-files)
+        (throw "impermanence activationScripts definition not found")
+        options.system.activationScripts.definitionsWithLocations)
+      .value
+      .createPersistentStorageDirs
+      .text;
   in {
     imports = [
       inputs.impermanence.nixosModules.impermanence
@@ -21,6 +32,9 @@
         programs.fuse.userAllowOther = true;
 
         boot.tmp.cleanOnBoot = lib.mkDefault true;
+
+        system.activationScripts.createPersistentStorageDirs.text =
+          lib.mkForce "${pkgs.perl}/bin/perl ${./_persist-dirs.pl} ${upstreamRunner}";
 
         environment.persistence = {
           "/persist/userdata".users."${cfg.user}" = {

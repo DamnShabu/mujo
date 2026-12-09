@@ -44,16 +44,22 @@
     };
 
     # The fans follow the screen through OpenRGB's local server (Direct mode, no
-    # writes to the controller's memory). CoolerControl also drives this Aura
-    # controller through liquidctl: leave its lighting unset or the two fight.
+    # writes to the controller's memory).
     # motherboard = null: only the USB Aura controller is needed, not SMBus/i2c.
     services.hardware.openrgb = {
       enable = true;
       motherboard = null;
+      # Headless server: no Qt wrapper, whose QML/Wayland/qttools paths pulled
+      # in qtdeclarative, qtwayland and qttools (~280 MiB). Qt runs offscreen (env below).
+      package = pkgs.openrgb.overrideAttrs {dontWrapQtApps = true;};
     };
     # A root daemon with an unauthenticated SDK port (127.0.0.1:6742) whose
     # protocol has had file-write bugs: root with no capabilities, a
     # read-only system and only the USB/hidraw nodes it drives.
+    systemd.services.openrgb.environment = {
+      QT_QPA_PLATFORM = "offscreen";
+      QT_PLUGIN_PATH = "${pkgs.qt6.qtbase}/${pkgs.qt6.qtbase.qtPluginPrefix}";
+    };
     systemd.services.openrgb.serviceConfig = {
       CapabilityBoundingSet = "";
       NoNewPrivileges = true;

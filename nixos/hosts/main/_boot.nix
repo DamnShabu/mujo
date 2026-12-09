@@ -155,11 +155,28 @@ in {
     # ~1.3 s on ftrace_lock while amdgpu loads. Preloaded, /nix mounts at once.
     initrd.kernelModules = ["crc32c_cryptoapi"];
 
-    kernelParams = ["quiet"];
+    kernelParams = [
+      "quiet"
+      # The impermanence bind mounts after switch-root trip the 5/s default.
+      "SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=64"
+      # PID 1 otherwise probes /dev/console (333 ms timeouts) in initrd and after
+      # switch-root; 80x25 is tty0 before fbcon takeover (docs/performance-budget.md).
+      "TERM=linux"
+      "systemd.tty.rows.console=25"
+      "systemd.tty.columns.console=80"
+    ];
 
-    # Loading amdgpu checked each of its ~15k ftrace records with a linear scan of
-    # its ~61k symbols (~1.3 s in the initrd); this binary-searches a sorted copy, same result.
+    # init_on_free=1 zeroes all 64 GiB at boot; without deferred page init
+    # that runs on one core before SMP (3.83 s). Deferred, it runs on every
+    # core after SMP. Costs a local kernel build (no binary cache).
     kernelPatches = [
+      {
+        name = "deferred-struct-page-init";
+        patch = null;
+        structuredExtraConfig.DEFERRED_STRUCT_PAGE_INIT = lib.kernel.yes;
+      }
+      # Loading amdgpu checked each of its ~15k ftrace records with a linear scan of
+      # its ~61k symbols (~1.3 s in the initrd); this binary-searches a sorted copy, same result.
       {
         name = "ftrace-module-kallsyms";
         patch = ./_ftrace-module-kallsyms.patch;

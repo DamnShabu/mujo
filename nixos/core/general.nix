@@ -20,7 +20,7 @@
       # anything running as this user, Flatpaks with devices=all among them --
       # a keylogger for the unlock password. Gamepads come through logind's
       # uaccess ACLs without it.
-      extraGroups = ["wheel" "systemd-journal"];
+      extraGroups = ["wheel"];
       shell = self.packages.${pkgs.stdenv.hostPlatform.system}.environment;
 
       hashedPasswordFile = "/persist/passwd";

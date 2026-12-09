@@ -31,9 +31,10 @@
         kernel-modules.enable = false; # Mujo manages driver and kernel module loading
         # The compatibility preset turns this off; only @wheel may use the nix daemon.
         settings.misc.nix-wheel = true;
-        # Mujo sets kernel.sysrq = 16 (emergency sync only) in kernel.nix; mineral
+        # Mujo sets kernel.sysrq = 4 (SAK only) in kernel.nix; mineral
         # mkForce'd it to 0 over that, silently, and the kernel test failed on it.
         settings.kernel.sysrq = "none";
+        settings.system.proc-mem-force = "never";
         settings.network.random-mac = false; # per-boot random MACs break DHCP reservations; see privacy.nix
         # Keep efi_pstore: an oops that hangs the machine is otherwise lost
         # before journald flushes it (archived by systemd-pstore, see

@@ -1,6 +1,7 @@
 {
   lib,
   inputs,
+  self,
   ...
 }: {
   flake.wrappers.niri = {
@@ -134,7 +135,7 @@
           "Mod+A".spawn = ["foot" "pi"];
           # new herdr workspace in ~ (nixos/apps/herdr.nix)
           "Mod+Shift+A".spawn = "herdr-new";
-          "Mod+B".spawn = "brave-origin";
+          "Mod+B".spawn = "helium";
           "Mod+T".spawn = ["flatpak" "run" "dev.zed.Zed"];
 
           # cross-boundary navigation (wraps across monitors/workspaces)
@@ -285,7 +286,7 @@
             open-maximized = true;
           }
           {
-            matches = [{app-id = "(?i)brave";}];
+            matches = [{app-id = "(?i)helium";}];
             open-maximized = true;
           }
           {
@@ -383,7 +384,7 @@
         }));
 
         spawn-sh-at-startup = [
-          "sleep 1 && ${pkgs.mpv}/bin/mpv --no-video --no-terminal --volume=50 --ao=pipewire ${../../sounds/startup.mp3}"
+          "sleep 1 && ${self.packages.${pkgs.stdenv.hostPlatform.system}.mpv}/bin/mpv --no-video --no-terminal --volume=50 --ao=pipewire ${../../sounds/startup.mp3}"
         ];
       };
 

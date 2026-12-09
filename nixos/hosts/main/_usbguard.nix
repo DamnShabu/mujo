@@ -26,16 +26,19 @@
     presentDevicePolicy = "apply-policy";
     insertedDevicePolicy = "apply-policy";
     implicitPolicyTarget = "block";
-    rules = ''
-      allow with-interface match-all { 09:*:* }
-      allow with-interface match-all { 08:*:* }
-      allow with-interface match-all { 03:*:* }
-      allow id 0b05:19af hash "ivD4BdPa74ISz19OCKpiZy4RrkpyARqnN3oBXm49dnA=" with-interface equals { ff:ff:ff 03:00:00 }
-      allow id 18d1:2d04 hash "k/0bjVNEqhJWz3M6XtKX+ORxzyxQVLxA//B178bp5IU=" with-interface equals { 02:02:01 0a:00:00 ff:42:01 }
-      allow id 258a:010c hash "yIvq5btwk5v+JnBoa7s461MLETTMj0XpswdBh2bTTvY=" with-interface equals { 03:01:01 03:00:00 }
-      allow id 046d:c54d hash "vop2YIu+6y+hSMF9Rin7dwrDDf5Png+KexFe0m4s7Y0=" with-interface equals { 03:01:02 03:01:01 03:00:00 }
-      allow id 3554:fa09 hash "qrdhK54TwFaT/u6ozq2EsmXzLxu3sWNfFWtzuUdswpY=" with-interface equals { 03:01:01 03:01:02 }
-    '';
+    # Bluetooth adapters (class e0) only when Bluetooth is on (generic installer).
+    rules =
+      lib.optionalString config.hardware.bluetooth.enable "allow with-interface match-all { e0:*:* }\n"
+      + ''
+        allow with-interface match-all { 09:*:* }
+        allow with-interface match-all { 08:*:* }
+        allow with-interface match-all { 03:*:* }
+        allow id 0b05:19af hash "ivD4BdPa74ISz19OCKpiZy4RrkpyARqnN3oBXm49dnA=" with-interface equals { ff:ff:ff 03:00:00 }
+        allow id 18d1:2d04 hash "k/0bjVNEqhJWz3M6XtKX+ORxzyxQVLxA//B178bp5IU=" with-interface equals { 02:02:01 0a:00:00 ff:42:01 }
+        allow id 258a:010c hash "yIvq5btwk5v+JnBoa7s461MLETTMj0XpswdBh2bTTvY=" with-interface equals { 03:01:01 03:00:00 }
+        allow id 046d:c54d hash "vop2YIu+6y+hSMF9Rin7dwrDDf5Png+KexFe0m4s7Y0=" with-interface equals { 03:01:02 03:01:01 03:00:00 }
+        allow id 3554:fa09 hash "qrdhK54TwFaT/u6ozq2EsmXzLxu3sWNfFWtzuUdswpY=" with-interface equals { 03:01:01 03:01:02 }
+      '';
   };
 
   # The session may watch devices and allow/block them, nothing more: no

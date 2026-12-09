@@ -74,6 +74,9 @@ in {
       password = lib.mkForce "secretsecret";
     };
     # Autologin everywhere made Ctrl+Alt+F2 a root shell at the VM's keyboard.
+    # asDropin: a full unit replaced the template (no StandardInput=tty, no
+    # Restart=always), so agetty died on EPERM and the serial shell never came.
+    systemd.services."serial-getty@ttyS0".overrideStrategy = "asDropin";
     systemd.services."serial-getty@ttyS0".serviceConfig.ExecStart = [
       ""
       "${lib.getExe' pkgs.util-linux "agetty"} --login-program ${config.services.getty.loginProgram} --issue-file /etc/issue:/etc/issue.d:/run/issue:/run/issue.d --autologin root %I --keep-baud $TERM"

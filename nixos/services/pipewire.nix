@@ -4,11 +4,14 @@
       ".local/state/wireplumber"
     ];
 
+    environment.systemPackages = [pkgs.pavucontrol];
+
     security.rtkit.enable = true;
     services.pipewire = {
       enable = true;
       alsa.enable = true;
-      alsa.support32Bit = true;
+      # no 32-bit ALSA plugin: Steam is a Flatpak and enable32Bit is off; it pulled ~490 MiB of i686 libraries
+      alsa.support32Bit = false;
       pulse.enable = true;
 
       configPackages = [pkgs.deepfilternet];

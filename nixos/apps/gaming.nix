@@ -34,13 +34,14 @@
         '';
       };
 
-    # YGO Omega isn't packaged anywhere: upstream ships one zip behind a moving
-    # "Latest" tag (no stable hash to pin) and updates itself in place, so
-    # the install dir must be writable. First launch downloads it into a
-    # persisted dir; after that the game's own updater keeps it current.
+    # YGO Omega isn't packaged anywhere: upstream only publishes under a moving
+    # "Latest" tag (no versioned tags) and updates itself in place, so the
+    # install dir must be writable. First launch downloads it into a persisted
+    # dir and checks the zip's sha256; after that the game's updater keeps it current.
     # Runs on nix-ld with the AppImage FHS libraries, like wfhelper.
     ygo-omega = let
       fhs = pkgs.appimageTools.defaultFhsEnvArgs;
+      omegaSha256 = "93d4069d4d4f326e5819c172f514744dd85ef663d7769d7c02f4c9a7b6bb535e";
     in
       pkgs.writeShellApplication {
         name = "ygo-omega";
@@ -55,6 +56,7 @@
             trap 'rm -rf "$tmp"' EXIT
             curl -fL -o "$tmp/omega.zip" \
               https://github.com/duelists-unite/omega-releases/releases/download/Latest/linux-x64.zip
+            echo "${omegaSha256}  $tmp/omega.zip" | sha256sum -c -
             unzip -q -o "$tmp/omega.zip" -d "$dir"
           fi
           # The zip ships GameAssembly.so 0666 and dirs 0777: any local
@@ -91,6 +93,8 @@
       # governor switch would fight it.
       gamemode = {
         enable = true;
+        # no 32-bit libgamemode in gamemoderun's path (73 MiB of i686 libs): Steam is a Flatpak
+        package = pkgs.gamemode.override {pkgsi686Linux.gamemode.lib = null;};
         settings.general = {
           renice = 10;
           desiredgov = "powersave";
@@ -107,7 +111,6 @@
     users.users.${config.preferences.user.name}.extraGroups = ["gamemode"];
 
     environment.systemPackages = with pkgs; [
-      moonlight-qt
       wfhelper
       ygo-omega
       ygo-omega-desktop

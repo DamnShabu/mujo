@@ -1,6 +1,7 @@
 {...}: {
   flake.nixosModules.mullvad = {
     config,
+    lib,
     pkgs,
     ...
   }: let
@@ -174,61 +175,75 @@
       mv -f "$tmp" "$settings"
     '';
   in {
-    # Requires the impermanence module (defines persistence.*): the settings
-    # dir below is only persisted across reboots when it is active.
-    # Daemon + CLI only (no Electron GUI); the native `mullvad` yami bar
-    # module handles status and controls, calling mullvadLogin below when
-    # logged out.
-    services.mullvad-vpn = {
-      enable = true;
-      package = pkgs.mullvad;
-      # setuid mullvad-exclude: any user (the guest) runs anything outside
-      # the tunnel, around lockdown mode. Nothing here uses split tunnelling.
-      enableExcludeWrapper = false;
-    };
-    # The management socket is 0766 by default: any user, the guest too,
-    # could disconnect, turn lockdown mode off or log the account out.
-    # Wheel only (the GUI and the yami widget run as this user).
-    systemd.services."mullvad-daemon".environment.MULLVAD_MANAGEMENT_SOCKET_GROUP = "wheel";
-    # DNS is Mullvad's (on its tunnel link). The router's from DHCP/RA, and
-    # resolved's built-in public fallbacks, are servers queries could leak
-    # to beside it (lan sharing lets the router's through lockdown).
-    systemd.network.networks."99-ethernet-default-dhcp" = {
-      dhcpV4Config.UseDNS = false;
-      dhcpV6Config.UseDNS = false;
-      ipv6AcceptRAConfig.UseDNS = false;
-    };
-    services.resolved.settings.Resolve.FallbackDNS = [];
-    # The daemon writes account/device/settings state to MULLVAD_SETTINGS_DIR
-    # (default /etc/mullvad-vpn), but /etc is tmpfs. Redirect it to a
-    # root-owned dir persisted at system level so the account survives reboot.
-    systemd.services."mullvad-daemon".environment.MULLVAD_SETTINGS_DIR = "/var/lib/mullvad-vpn";
-    # Re-assert the declarative settings above before every daemon start (the
-    # daemon only reads settings.json at startup). Caveats:
-    # - custom_lists is replaced wholesale on every start, so lists created in
-    #   the GUI are dropped; redeclare them here instead.
-    # - All fragment-owned DNS settings are re-asserted on every start too:
-    #   state, the six default_options booleans, and custom_options.addresses.
-    #   GUI toggle changes are silently discarded, so edit them in the
-    #   fragment, not the GUI.
-    # - DNS blocking only applies while Mullvad DNS is active (state =
-    #   "default", as enforced by the fragment).
-    systemd.services."mullvad-daemon".serviceConfig.ExecStartPre = [mergeSettings];
-    # No `mode` here on purpose: impermanence applies an entry's mode to the
-    # backing dir (/persist/system/var/lib/mullvad-vpn) at creation with
-    # mkdir --mode and chmods the ephemeral target to match, so it would be
-    # visible through the bind mount. The default 0755 root:root is fine, and
-    # mergeSettings writes settings.json 0600 (it holds the plaintext
-    # account_number), so nothing is left world-readable.
-    persistence.directories = [
-      {directory = "/var/lib/mullvad-vpn";}
-    ];
+    # On by default; the generic installer can turn it off (_machine.nix).
+    config = lib.mkMerge [
+      {services.mullvad-vpn.enable = lib.mkDefault true;}
+      (lib.mkIf config.services.mullvad-vpn.enable {
+        # Requires the impermanence module (defines persistence.*): the settings
+        # dir below is only persisted across reboots when it is active.
+        # Daemon + CLI only (no Electron GUI); the native `mullvad` yami bar
+        # module handles status and controls, calling mullvadLogin below when
+        # logged out.
+        services.mullvad-vpn = {
+          package = pkgs.mullvad;
+          # setuid mullvad-exclude: any user (the guest) runs anything outside
+          # the tunnel, around lockdown mode. Nothing here uses split tunnelling.
+          enableExcludeWrapper = false;
+          enableEarlyBootBlocking = true;
+        };
+        # The management socket is 0766 by default: any user, the guest too,
+        # could disconnect, turn lockdown mode off or log the account out.
+        # Wheel only (the GUI and the yami widget run as this user).
+        systemd.services."mullvad-daemon".environment.MULLVAD_MANAGEMENT_SOCKET_GROUP = "wheel";
+        # DNS is Mullvad's (on its tunnel link). The router's from DHCP/RA, and
+        # resolved's built-in public fallbacks, are servers queries could leak
+        # to beside it (lan sharing lets the router's through lockdown).
+        systemd.network.networks =
+          lib.genAttrs ["99-ethernet-default-dhcp" "99-wireless-client-dhcp"]
+          (_: {
+            dhcpV4Config.UseDNS = false;
+            dhcpV6Config.UseDNS = false;
+            ipv6AcceptRAConfig.UseDNS = false;
+          });
+        services.resolved.settings.Resolve = {
+          FallbackDNS = [];
+          # Mullvad's DNS blocker (100.64.0.7) sinks blocked domains unsigned, failing DNSSEC.
+          DNSSEC = "no";
+        };
+        # The daemon writes account/device/settings state to MULLVAD_SETTINGS_DIR
+        # (default /etc/mullvad-vpn), but /etc is tmpfs. Redirect it to a
+        # root-owned dir persisted at system level so the account survives reboot.
+        systemd.services."mullvad-daemon".environment.MULLVAD_SETTINGS_DIR = "/var/lib/mullvad-vpn";
+        systemd.services."mullvad-early-boot-blocking".environment.MULLVAD_SETTINGS_DIR = "/var/lib/mullvad-vpn";
+        # Re-assert the declarative settings above before every daemon start (the
+        # daemon only reads settings.json at startup). Caveats:
+        # - custom_lists is replaced wholesale on every start, so lists created in
+        #   the GUI are dropped; redeclare them here instead.
+        # - All fragment-owned DNS settings are re-asserted on every start too:
+        #   state, the six default_options booleans, and custom_options.addresses.
+        #   GUI toggle changes are silently discarded, so edit them in the
+        #   fragment, not the GUI.
+        # - DNS blocking only applies while Mullvad DNS is active (state =
+        #   "default", as enforced by the fragment).
+        systemd.services."mullvad-daemon".serviceConfig.ExecStartPre = [mergeSettings];
+        # No `mode` here on purpose: impermanence applies an entry's mode to the
+        # backing dir (/persist/system/var/lib/mullvad-vpn) at creation with
+        # mkdir --mode and chmods the ephemeral target to match, so it would be
+        # visible through the bind mount. The default 0755 root:root is fine, and
+        # mergeSettings writes settings.json 0600 (it holds the plaintext
+        # account_number), so nothing is left world-readable.
+        persistence.directories = [
+          {directory = "/var/lib/mullvad-vpn";}
+          {directory = "/var/cache/mullvad-vpn";}
+        ];
 
-    # Login prompt helper called by yami's native `mullvad` popup when logged out.
-    hjem.users.${config.preferences.user.name}.files.".config/yami/scripts/mullvad" = {
-      source = mullvadLogin;
-      type = "copy";
-      permissions = "0755";
-    };
+        # Login prompt helper called by yami's native `mullvad` popup when logged out.
+        hjem.users.${config.preferences.user.name}.files.".config/yami/scripts/mullvad" = {
+          source = mullvadLogin;
+          type = "copy";
+          permissions = "0755";
+        };
+      })
+    ];
   };
 }

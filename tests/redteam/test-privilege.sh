@@ -140,6 +140,16 @@ if ls "$polkit_dir"/*.rules >/dev/null 2>&1; then
   else
     fail "polkit AUTH_ADMIN rules for login1/udisks2/Flatpak/bolt missing"
   fi
+  # Live check: pkcheck exits 0 only when the action is allowed without a password.
+  # AUTH_ADMIN_KEEP: a mount authorized in the last 5 min would pass, so drop it first.
+  pkcheck --revoke-temp >/dev/null 2>&1 || true
+  if [ "$(id -u)" -eq 0 ]; then
+    skip "USB mount password check needs a non-root user"
+  elif pkcheck --action-id org.freedesktop.udisks2.filesystem-mount --process $$ >/dev/null 2>&1; then
+    fail "USB filesystem mount allowed without a password"
+  else
+    pass "USB filesystem mount needs a password"
+  fi
 
   # Check for polkit.Result.YES outside root (or libvirtd, which is blocked in check 1).
   yes_bad=0

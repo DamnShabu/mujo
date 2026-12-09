@@ -13,7 +13,7 @@
   # pod "mc", which it shares with playit; a playit tunnel points at
   # 127.0.0.1:<that port>, the pod's own loopback. Not --network host: a
   # modded server facing the internet then reached every 127.0.0.1 service
-  # of the host (adb, OpenRGB, CoolerControl). --no-map-gw: nor through
+  # of the host (adb, OpenRGB). --no-map-gw: nor through
   # pasta's gateway address.
   flake.nixosModules.minecraft = {
     config,
@@ -36,8 +36,11 @@
       ${podman} pod exists mc || ${podman} pod create --name mc --userns keep-id \
         --network pasta:--no-map-gw ${toString (map (p: "-p ${toString p}:${toString p}") ports)}
     '';
-    # Gone with its last container; `pod rm` refuses while one still runs.
-    podDone = "-${podman} pod rm mc";
+    # Gone with its last container. Never `pod rm` a busy pod: it stops the
+    # infra container anyway, and the survivors keep a dead netns (no ports).
+    podDone = "-${pkgs.writeShellScript "mc-pod-done" ''
+      ${podman} ps --filter pod=mc --format '{{.IsInfra}}' | grep -q false || ${podman} pod rm -f mc
+    ''}";
     run = "${podman} run --rm --replace --pod mc --cap-drop=all --security-opt no-new-privileges";
     # Pinned by digest: a tag is whatever the registry serves today.
     # Update: podman pull <image>:<tag>, then podman images --digests.
@@ -104,7 +107,8 @@
       unitConfig.ConditionPathExists = "%h/.config/playit/secret";
       serviceConfig = {
         ExecStartPre = pod;
-        ExecStart = "${run} --name playit -e SECRET_KEY_FILE=/secret -v %h/.config/playit/secret:/secret:ro ${playit}";
+        ExecStart = "${run} --name playit -e SECRET_KEY_FILE=/secret -v %h/.config/playit/secret:/secret:ro ${playit} --socket-path /tmp/playitd.sock";
+        # ^ playitd 2.x defaults its IPC socket to a root-owned dir; keep-id runs it as the user.
         ExecStop = "${podman} stop playit";
         ExecStopPost = podDone;
         TimeoutStartSec = "5min";

@@ -18,6 +18,7 @@
           # ~70% of a core burned continuously, window unresponsive after a few
           # minutes. This host has 62 GB of RAM; let V8 pick its own limit.
           VESKTOP_FLAGS = "--ozone-platform=wayland --enable-features=UseOzonePlatform,WaylandWindowDecorations --disable-features=SpareRendererForSitePerProcess,AudioServiceSandbox";
+          USE_X11 = "false";
         };
       };
     };

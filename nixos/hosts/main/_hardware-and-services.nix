@@ -19,6 +19,9 @@
     enable = true;
     dockerCompat = true;
     defaultNetwork.settings.dns_enabled = true;
+    # crun only (no runc fallback), without libkrun microVM containers (-38 MiB)
+    extraRuntimes = [];
+    package = pkgs.podman.override {crun = pkgs.crun.override {withLibkrun = false;};};
   };
   # Rootless API socket ($XDG_RUNTIME_DIR/podman/podman.sock), which Podman
   # Desktop and compose tools connect to.
@@ -28,7 +31,10 @@
 
   # The journal had grown to 3.6 GB: the default cap is 10% of the filesystem,
   # and /var/log lives on a 3.7 TB volume.
-  services.journald.settings.Journal.SystemMaxUse = "200M";
+  services.journald.settings.Journal = {
+    SystemMaxUse = "200M";
+    MaxRetentionSec = "7day";
+  };
 
   # 5.3s of every boot, spent blocking network-online.target for a desktop that
   # has nothing ordered after it.
@@ -36,6 +42,13 @@
 
   # No location services.
   services.geoclue2.enable = false;
+  # so the portal needs no geoclue (and ModemManager) either (-22 MiB);
+  # its location tests assume geoclue, hence no checks.
+  nixpkgs.overlays = [
+    (_: prev: {
+      xdg-desktop-portal = (prev.xdg-desktop-portal.override {enableGeoLocation = false;}).overrideAttrs {doCheck = false;};
+    })
+  ];
 
   # Monitor user session slices for runaway memory pressure and kill runaway
   # cgroups before the machine locks up or thrashes swap.
@@ -77,7 +90,8 @@
     nodejs
     tmux
 
-    rtk
+    # Use the closure's patched git instead of pulling in git-minimal.
+    (rtk.override {gitMinimal = self.packages.${pkgs.stdenv.hostPlatform.system}.git;})
 
     podman-compose
   ];

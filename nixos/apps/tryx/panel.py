@@ -102,6 +102,7 @@ class Metrics:
     def __init__(self):
         self.cpu, self.gpu, self.nvme = _hwmon("coretemp"), _hwmon("amdgpu"), _hwmon("nvme")
         self.busy = next(iter(Path("/sys/class/drm").glob("card*/device/gpu_busy_percent")), Path("/nonexistent"))
+        self.cpus = sorted(Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq"))
         self.last = None
 
     def sample(self):
@@ -110,7 +111,7 @@ class Metrics:
         if self.last:
             load = round(100 * (1 - (idle - self.last[0]) / max(total - self.last[1], 1)))
         self.last = (idle, total)
-        freqs = [_read(p) for p in Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq")]
+        freqs = [_read(p) for p in self.cpus]
         mem = dict(line.split(":") for line in Path("/proc/meminfo").read_text().splitlines())
         kb = lambda k: int(mem[k].split()[0])  # noqa: E731
         total_m, used_m = kb("MemTotal") // 1024, (kb("MemTotal") - kb("MemAvailable")) // 1024
@@ -275,7 +276,7 @@ def screen_colors(raw, n=ZONES):
     reads as white on LEDs, at its pixels' brightness. A (nearly) grey frame is white."""
     import colorsys
     w, h = int.from_bytes(raw[0:4], "little"), int.from_bytes(raw[4:8], "little")
-    px = raw[len(raw) - w * h * 4:]
+    px = memoryview(raw)[len(raw) - w * h * 4:]
     step = 4 * max(1, w * h // 20000)
     bins = [[0] * 6 for _ in range(36)]  # r, g, b, weight, lum (weighted), pixels
     lum = chroma = k = 0
@@ -336,7 +337,7 @@ def reorder(rgb, order):
 
 class Fans:
     """Motherboard ARGB (ASUS Aura) via the OpenRGB server in Direct mode, which,
-    unlike liquidctl/CoolerControl, does not save each colour to the controller."""
+    unlike liquidctl, does not save each colour to the controller."""
 
     def __init__(self):
         self.devs = None
@@ -545,42 +546,57 @@ def main():
         inhibit()
 
     def ambient():
-        # One thread samples the screen (~1/s: a raw screencap is 9.7 MB over adb),
-        # this one fades the fans toward it at 25 Hz so changes never jump.
+        # One thread samples the screen (~0.3/s: a raw screencap is 9.7 MB over adb),
+        # this one fades the fans toward it at 25 Hz while changing, then sleeps.
         # Per colour: r, g, b, share; shares fade too, so LEDs move between colours smoothly.
         target, cur, sent = [(0, 0, 0, 0)] * ZONES, [[0.0] * 4 for _ in range(ZONES)], None
+        wake = threading.Event()
 
         def sample():
             while True:
-                if not st["fans"]:
+                if not st["fans"] or power["off"]:
                     time.sleep(1)
                     continue
                 try:
                     colors, shares = screen_colors(adb("exec-out", "screencap", text=False))
-                    target[:] = [(*c, w) for c, w in zip(colors, shares)]
+                    new = [(*c, w) for c, w in zip(colors, shares)]
+                    if new != target:
+                        target[:] = new
+                        wake.set()
+                    time.sleep(2)
                 except Exception as e:  # noqa: BLE001
                     GLib.idle_add(set_fan_status, f"Screen: {e}")
                     time.sleep(5)
         threading.Thread(target=sample, daemon=True).start()
         while True:
-            time.sleep(0.04)
-            if not st["fans"]:
+            wake.clear()
+            if not st["fans"] or power["off"]:
+                wake.wait(1)
                 continue
-            cur[:] = [[c + (t - c) * 0.1 for c, t in zip(cz, tz)] for cz, tz in zip(cur, target)]
+            tgt = list(target)
+            settled = all(abs(c - t) < 0.005 for cz, tz in zip(cur, tgt) for c, t in zip(cz, tz))
+            if settled:
+                cur[:] = [list(tz) for tz in tgt]
+            else:
+                cur[:] = [[c + (t - c) * 0.1 for c, t in zip(cz, tz)] for cz, tz in zip(cur, tgt)]
             rgb = [tuple(round(c) for c in cz[:3]) for cz in cur]
             shares = [round(cz[3], 2) for cz in cur]
             key = (rgb, shares, json.dumps(st["balance"]), st["led_order"])
-            if key == sent:
+            if key == sent and settled:
+                wake.wait(0.5)
                 continue
-            try:
-                fans.set(rgb, shares, st["balance"], st["led_order"])
-                if sent is None:
-                    GLib.idle_add(set_fan_status, "Following the screen")
-                sent = key
-            except Exception as e:  # noqa: BLE001
-                sent = None
-                GLib.idle_add(set_fan_status, f"OpenRGB: {e}")
-                time.sleep(5)
+            if key != sent:
+                try:
+                    fans.set(rgb, shares, st["balance"], st["led_order"])
+                    if sent is None:
+                        GLib.idle_add(set_fan_status, "Following the screen")
+                    sent = key
+                except Exception as e:  # noqa: BLE001
+                    sent = None
+                    GLib.idle_add(set_fan_status, f"OpenRGB: {e}")
+                    time.sleep(5)
+                    continue
+            time.sleep(0.04)
 
     def set_fan_status(text):
         if "fans" in ui:

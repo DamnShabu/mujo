@@ -6,11 +6,12 @@ Per-application NixOS modules, Flatpak declarations, `pi` coding agent extension
 
 | File | What it does |
 | :--- | :--- |
-| `brave-origin.nix` | Installs `pkgs.brave-origin` and persists `.config/BraveSoftware` and `.cache/BraveSoftware`. |
+| `brave-origin.nix` | Installs `pkgs.brave-origin` and persists `.config/BraveSoftware` and `.cache/BraveSoftware` (unused on `main`). |
 | `catalog.json` | App catalog offered by the welcome wizard and consumed by `picked.nix`. |
 | `discord.nix` | Installs `dev.vencord.Vesktop` via Flatpak with Wayland and GPU-only overrides. |
 | `flatpak.nix` | Configures Flathub, base Flatpak packages (`Zed`, `Warehouse`, `PrismLauncher`), and weekly updates. |
 | `gaming.nix` | Configures GameMode, `gamescope`, `mangohud`, and `wfhelper` AppImage wrapper. |
+| `helium.nix` | Installs `pkgs.helium` (from `helium-flake`) and persists `.config/net.imput.helium` and `.cache/net.imput.helium`. |
 | `herdr.nix` | Installs `herdr` terminal multiplexer with generated read-only `herdr-config.toml`. |
 | `pi-agents/` | Agent prompt files (`researcher.md`, `scout.md`, `worker.md`) for `agy` subagents. |
 | `pi-agy-on-stop-check.py` | Offline self-check for `pi-agy-on-stop.py`. |

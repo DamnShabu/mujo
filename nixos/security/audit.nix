@@ -23,7 +23,7 @@
       security.auditd.enable = lib.mkDefault true;
 
       # The scanners run on demand, not installed (vulnix alone is 175 MiB):
-      #   nix run nixpkgs#vulnix -- --system --whitelist /etc/mujo/vulnix-whitelist.toml
+      #   nix run ~/nixconf#vulnix -- --system --whitelist /etc/mujo/vulnix-whitelist.toml
       #   nix run nixpkgs#lynis -- audit system --profile /etc/lynis/mujo.prf
       # vulnix misses what has no NVD CPE match for nixpkgs' names (openssl
       # 3.5.9's set, 2026-11): an SBOM through grype as well. grype cannot see

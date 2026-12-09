@@ -105,7 +105,7 @@ comment = "Standard zlib; CVE-2026-27820 is for Ruby gem zlib, CVE-2023-6992 is 
 cve = "CVE-2023-4039"
 comment = "CVE-2023-4039 is disputed and only affects AArch64 stack protector (host is x86_64)"
 
-["git-2.56.0"]
+["git"]
 cve = [ "CVE-2021-21684", "CVE-2022-30947", "CVE-2022-36882", "CVE-2022-36883", "CVE-2022-36884", "CVE-2022-38663" ]
 comment = "GNU Git; CVEs are for Jenkins Git Plugin"
 
@@ -118,9 +118,9 @@ cve = [ "CVE-2021-4217", "CVE-2022-0529", "CVE-2022-0530" ]
 comment = "Patched in nixpkgs (CVE-2021-4217.patch, 28-cve-2022-0529-and-cve-2022-0530.patch)"
 
 ["ffmpeg-9.0.2"]
-cve = [ "CVE-2025-25468", "CVE-2025-25469", "CVE-2026-107675", "CVE-2026-107676", "CVE-2026-107677", "CVE-2026-107678", "CVE-2026-107696", "CVE-2026-125064" ]
+cve = [ "CVE-2025-25468", "CVE-2025-25469", "CVE-2026-107675", "CVE-2026-107676", "CVE-2026-107677", "CVE-2026-107678", "CVE-2026-107696", "CVE-2026-125064", "CVE-2026-125065", "CVE-2026-125066", "CVE-2026-125067", "CVE-2026-125068", "CVE-2026-125069", "CVE-2026-125070", "CVE-2026-125071", "CVE-2026-125072", "CVE-2026-125073", "CVE-2026-125095", "CVE-2026-125096", "CVE-2026-125097", "CVE-2026-125098", "CVE-2026-125099", "CVE-2026-125100", "CVE-2026-125101", "CVE-2026-125102", "CVE-2026-125103", "CVE-2026-125104", "CVE-2026-125170", "CVE-2026-125171", "CVE-2026-125172", "CVE-2026-125173", "CVE-2026-125175", "CVE-2026-125176", "CVE-2026-125177", "CVE-2026-125178", "CVE-2026-125179", "CVE-2026-125180", "CVE-2026-125181", "CVE-2026-125182", "CVE-2026-125183", "CVE-2026-125184", "CVE-2026-125185", "CVE-2026-125186", "CVE-2026-125187", "CVE-2026-125188", "CVE-2026-125189", "CVE-2026-125190", "CVE-2026-125191", "CVE-2026-125192", "CVE-2026-125193", "CVE-2026-125194", "CVE-2026-125195", "CVE-2026-125196", "CVE-2026-125197", "CVE-2026-125198", "CVE-2026-125258", "CVE-2026-125259", "CVE-2026-125260", "CVE-2026-125261", "CVE-2026-125262", "CVE-2026-125263", "CVE-2026-125264", "CVE-2026-125265", "CVE-2026-125266", "CVE-2026-125268", "CVE-2026-125269", "CVE-2026-125270", "CVE-2026-135703", "CVE-2026-135704", "CVE-2026-135705", "CVE-2026-135706", "CVE-2026-135707", "CVE-2026-135708", "CVE-2026-135709", "CVE-2026-135710", "CVE-2026-135711", "CVE-2026-135712", "CVE-2026-135713", "CVE-2026-135714", "CVE-2026-135715", "CVE-2026-135716", "CVE-2026-135717", "CVE-2026-135718", "CVE-2026-135719", "CVE-2026-135721", "CVE-2026-135722", "CVE-2026-135723", "CVE-2026-135724", "CVE-2026-135725", "CVE-2026-135726", "CVE-2026-135727", "CVE-2026-135728", "CVE-2026-135729", "CVE-2026-135730", "CVE-2026-135731", "CVE-2026-135732", "CVE-2026-135733", "CVE-2026-135734", "CVE-2026-135735", "CVE-2026-135736", "CVE-2026-135737", "CVE-2026-135738", "CVE-2026-135739", "CVE-2026-135740", "CVE-2026-135741", "CVE-2026-135742", "CVE-2026-135743", "CVE-2026-135744", "CVE-2026-135745", "CVE-2026-137908", "CVE-2026-137909", "CVE-2026-137910", "CVE-2026-137911" ]
 until = "2026-12-23"
-comment = "RUNTIME (in the closure and on PATH); awaiting upstream fixes"
+comment = "RUNTIME (on PATH, decodes untrusted media): fixed in FFmpeg 9.1, not yet in nixpkgs (2026-11-29); bump or drop once it lands"
 
 ["glibc-2.44-57"]
 cve = [ "CVE-2026-5435", "CVE-2026-6238" ]
@@ -151,3 +151,17 @@ comment = "RUNTIME; unverified, no nixpkgs patch yet (no rsync daemon running)"
 cve = "CVE-2026-119586"
 until = "2026-12-23"
 comment = "RUNTIME; unverified, no nixpkgs patch yet"
+
+["capstone-5.0.9"]
+cve = [ "CVE-2025-67873", "CVE-2025-68114" ]
+until = "2027-02-28"
+comment = "Only reachable through a callback the calling program installs (skipdata / cs_opt_mem.vsnprintf), not through disassembled input; fixed in 6.0.0"
+
+["inetutils-2.7"]
+cve = "CVE-2026-32772"
+until = "2027-02-28"
+comment = "telnet client hands env vars to a malicious server; only when you telnet somewhere (pulled in by libvirt -> xen)"
+
+["openvswitch-4.0.0"]
+cve = "CVE-2023-5366"
+comment = "NVD's CPE ends the range at a date (2023-02-28); 4.0.0 is far past the fix (3.2.1)"

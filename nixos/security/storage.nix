@@ -62,9 +62,9 @@
 
         echo ""
         echo "--- 2. Browser and keyring secrets ---"
-        audit_path "Brave Origin saved logins" "$USER_DATA/.config/BraveSoftware" "" "SENSITIVE"
+        audit_path "Helium saved logins" "$USER_DATA/.config/net.imput.helium" "" "SENSITIVE"
         audit_path "GNOME keyrings" "$USER_DATA/.local/share/keyrings" "" "PERSISTENT + ENCRYPTED"
-        audit_path "Browser cache (session tokens)" "$USER_CACHE/.cache/BraveSoftware" "" "SHOULD BE EPHEMERAL"
+        audit_path "Browser cache (session tokens)" "$USER_CACHE/.cache/net.imput.helium" "" "SHOULD BE EPHEMERAL"
 
         echo ""
         echo "--- 3. Developer and cloud credentials ---"
@@ -174,6 +174,8 @@
             else 2147483648;
         };
       };
+      # Clear nix-mineral's |/bin/false so systemd's 50-coredump.conf (short symlink path) takes effect.
+      boot.kernel.sysctl."kernel.core_pattern" = lib.mkForce null;
 
       # Belt and braces for processes that bypass systemd-coredump.
       security.pam.loginLimits = lib.optionals cfg.storage.coredumpDisabled [

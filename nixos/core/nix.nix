@@ -1,4 +1,4 @@
-{...}: {
+{inputs, ...}: {
   flake.nixosModules.nix = {
     config,
     pkgs,
@@ -9,6 +9,7 @@
       # This repo's own builds (yami, niri, pi, …), pushed from the main host.
       extra-substituters = ["https://mujo-cache.cachix.org"];
       extra-trusted-public-keys = ["mujo-cache.cachix.org-1:pvCCwbg/5/Q9rk21HuDABa+X+jApd/4Rm47f74MJvhs="];
+      flake-registry = "";
       # auto-optimise-store is set from the Settings JSON in
       # nixos/core/system-preferences.nix (off). Setting it here as well
       # silently overrode that toggle.
@@ -40,6 +41,19 @@
         enable = true;
         extraArgs = "--keep-since 14d --keep 5";
       };
+    };
+
+    # Pin nixpkgs in the registry by rev/narHash instead of keeping its source tree in the closure.
+    nixpkgs.flake = {
+      setFlakeRegistry = false;
+      setNixPath = false;
+    };
+    nix.nixPath = ["nixpkgs=flake:nixpkgs"];
+    nix.registry.nixpkgs.to = {
+      type = "github";
+      owner = "nixos";
+      repo = "nixpkgs";
+      inherit (inputs.nixpkgs) rev narHash;
     };
 
     programs.nix-ld.enable = true;

@@ -14,6 +14,26 @@
         logRefusedConnections = lib.mkDefault true;
       };
 
+      # Replace systemd-timesyncd (unauthenticated NTP) with chrony + NTS.
+      services.timesyncd.enable = false;
+      services.chrony = {
+        enable = true;
+        enableNTS = true;
+        servers = [
+          "time.cloudflare.com"
+          "nts.netnod.se"
+          "ptbtime1.ptb.de"
+        ];
+      };
+      persistence.directories = [
+        {
+          directory = "/var/lib/chrony";
+          user = "chrony";
+          group = "chrony";
+          mode = "0750";
+        }
+      ];
+
       boot.kernel.sysctl = {
         # Reverse Path Filtering: reject packets whose source address is not reachable via the interface they arrived on (anti-spoofing)
         "net.ipv4.conf.all.rp_filter" = 1;

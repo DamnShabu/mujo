@@ -1,9 +1,4 @@
 {
-  nixConfig = {
-    extra-substituters = ["https://mujo-cache.cachix.org"];
-    extra-trusted-public-keys = ["mujo-cache.cachix.org-1:pvCCwbg/5/Q9rk21HuDABa+X+jApd/4Rm47f74MJvhs="];
-  };
-
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 
@@ -66,6 +61,11 @@
     };
 
     nix-flatpak.url = "github:gmodena/nix-flatpak/?ref=v0.7.0";
+
+    helium-flake = {
+      url = "github:oxcl/nix-flake-helium-browser";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     # Secure Boot: signs the kernel/initrd/stub with our own PKI so the firmware
     # will only load a boot chain we produced. Replaces GRUB (which let anyone at

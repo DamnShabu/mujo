@@ -32,6 +32,10 @@
       environment.extraInit = ''
         umask 027
       '';
+      systemd.user.settings.Manager.DefaultUMask = "0027";
+
+      # No empty-password logins (nixpkgs enables nullok on login).
+      security.pam.services.login.allowNullPassword = lib.mkForce false;
     };
   };
 }

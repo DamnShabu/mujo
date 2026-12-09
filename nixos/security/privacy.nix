@@ -35,11 +35,23 @@
       # DHCP reservations and is more conspicuous, not less (see below). On a
       # wired home LAN the factory MAC is the accepted cost.
       (lib.mkIf (config.networking.useNetworkd && config.networking.useDHCP) {
+        # Avoid deriving the DHCP DUID from /etc/machine-id.
+        systemd.network.config = {
+          dhcpV4Config.DUIDType = "link-layer";
+          dhcpV6Config.DUIDType = "link-layer";
+        };
         systemd.network.networks =
           lib.genAttrs ["99-ethernet-default-dhcp" "99-wireless-client-dhcp"]
           (_: {
-            dhcpV4Config.SendHostname = false;
-            dhcpV6Config.SendHostname = false;
+            dhcpV4Config = {
+              SendHostname = false;
+              ClientIdentifier = "mac";
+              UseNTP = false;
+            };
+            dhcpV6Config = {
+              SendHostname = false;
+              UseNTP = false;
+            };
             # networkd sets these per interface itself, so the sysctls
             # below (all/default) never reached eno1: its global address
             # carried the MAC (EUI-64) and no temporary addresses.
@@ -115,6 +127,20 @@
           # does not set this one, so it does not conflict.
           "net.ipv6.conf.all.addr_gen_mode" = 2;
           "net.ipv6.conf.default.addr_gen_mode" = 2;
+        };
+
+        environment.sessionVariables = {
+          DO_NOT_TRACK = "1";
+          PI_TELEMETRY = "0";
+          PI_SKIP_VERSION_CHECK = "1";
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+          DISABLE_TELEMETRY = "1";
+          DISABLE_ERROR_REPORTING = "1";
+          GEMINI_TELEMETRY_ENABLED = "false";
+          NPM_CONFIG_UPDATE_NOTIFIER = "false";
+          NO_UPDATE_NOTIFIER = "1";
+          PIP_DISABLE_PIP_VERSION_CHECK = "1";
+          LESSHISTFILE = "-";
         };
       }
     ]);

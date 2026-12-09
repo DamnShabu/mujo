@@ -162,6 +162,10 @@ with open(log_p, "wb") as logf:
     c.expect(r"Username:", timeout=30); time.sleep(0.5); c.send("\r")
     c.expect(r"min 8 chars", timeout=30); time.sleep(0.5); c.send("testpass123\r")
     c.expect(r"Confirm password:", timeout=30); time.sleep(0.5); c.send("testpass123\r")
+    c.expect(r"Enable Wi-Fi", timeout=30); time.sleep(0.5); c.send("y")
+    c.expect(r"Set up a Wi-Fi network now", timeout=30); time.sleep(0.5); c.send("n")
+    c.expect(r"Enable Bluetooth", timeout=30); time.sleep(0.5); c.send("n")
+    c.expect(r"Enable Mullvad VPN", timeout=30); time.sleep(0.5); c.send("y")
     c.expect(r"to confirm wiping", timeout=30); time.sleep(0.5); c.send("vda\r")
     idx = c.expect([r"Reboot now\?", r"INSTALL_RC=\d+"], timeout=1500)
     if idx != 0:
@@ -194,14 +198,14 @@ sock_p, user = sys.argv[1:]
 s = socket.socket(socket.AF_UNIX); s.connect(sock_p)
 c = fdpexpect.fdspawn(s.fileno(), timeout=30)
 c.send("\n")
-idx = c.expect(["main login:", "Password:", r"\$ ", r"> "], timeout=20)
+idx = c.expect(["generic login:", "Password:", r"\$ ", r"> "], timeout=20)
 if idx == 0:
     c.sendline(user); c.expect("Password:", timeout=15); c.sendline("testpass123"); c.expect(r"(\$ |> )", timeout=20)
 elif idx == 1:
     c.sendline("testpass123"); c.expect(r"(\$ |> )", timeout=20)
 time.sleep(0.5); c.sendline("sudo -s")
-if c.expect(["password for", r"root@main"], timeout=15) == 0:
-    c.sendline("testpass123"); c.expect(r"root@main", timeout=15)
+if c.expect(["password for", r"root@generic"], timeout=15) == 0:
+    c.sendline("testpass123"); c.expect(r"root@generic", timeout=15)
 c.sendline("exec bash"); time.sleep(0.5)
 c.sendline("stty -echo cols 250 2>/dev/null; PS1='ROOT_BASH> '")
 c.expect(r"ROOT_BASH> ", timeout=10)
@@ -227,7 +231,7 @@ check "unlock: data volume open" '! [ -e /run/mujo/data-locked ] && mountpoint -
 check "unlock: cryptsetup status data active" "$cs status data | grep -q 'is active'"
 check "repo: /home/user/nixconf owned by uid 1000" '[ "$(stat -c %u /home/user/nixconf)" = 1000 ]'
 check "repo: git status works" "su - $user -c 'git -C /home/user/nixconf status' >/dev/null"
-check "identity: hostname and username" "[ \"\$(hostname)\" = main ] && [ \"\$(id -un 1000)\" = $user ]"
+check "identity: hostname and username" "[ \"\$(hostname)\" = generic ] && [ \"\$(id -un 1000)\" = $user ]"
 
 echo "$fails failed"
 exit $((fails > 0))

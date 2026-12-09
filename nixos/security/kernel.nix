@@ -11,45 +11,46 @@
     # socket() or mount() call: the usual home of userns LPEs. `install
     # ... false` refuses an explicit modprobe too, unlike `blacklist`.
     # nix-mineral's own list is off (kernel-modules.enable = false in mineral.nix).
-    # firewire: DMA-capable, and the IOMMU is off. bluetooth: disabled in desktop.nix.
-    deniedModules = [
-      "dccp"
-      "sctp"
-      "rds"
-      "tipc"
-      "n_hdlc"
-      "ax25"
-      "netrom"
-      "x25"
-      "rose"
-      "decnet"
-      "econet"
-      "af_802154"
-      "ipx"
-      "appletalk"
-      "psnap"
-      "p8022"
-      "p8023"
-      "can"
-      "atm"
-      "openvswitch"
-      "l2tp_core"
-      "cramfs"
-      "freevxfs"
-      "jffs2"
-      "hfs"
-      "hfsplus"
-      "vivid"
-      "firewire_core"
-      "firewire_ohci"
-      "firewire_sbp2"
-      "bluetooth"
-      "btusb"
-    ];
+    # firewire: DMA-capable, and the IOMMU is off. bluetooth: only while hardware.bluetooth is off.
+    deniedModules =
+      [
+        "dccp"
+        "sctp"
+        "rds"
+        "tipc"
+        "n_hdlc"
+        "ax25"
+        "netrom"
+        "x25"
+        "rose"
+        "decnet"
+        "econet"
+        "af_802154"
+        "ipx"
+        "appletalk"
+        "psnap"
+        "p8022"
+        "p8023"
+        "can"
+        "atm"
+        "openvswitch"
+        "l2tp_core"
+        "cramfs"
+        "freevxfs"
+        "jffs2"
+        "hfs"
+        "hfsplus"
+        "vivid"
+        "firewire_core"
+        "firewire_ohci"
+        "firewire_sbp2"
+      ]
+      ++ lib.optionals (!config.hardware.bluetooth.enable) ["bluetooth" "btusb"];
   in {
     config = lib.mkIf (cfg.enable && cfg.kernel.enable) {
       boot.extraModprobeConfig =
-        lib.concatMapStrings (m: "install ${m} ${pkgs.coreutils}/bin/false\n") deniedModules;
+        lib.concatMapStrings (m: "install ${m} ${pkgs.coreutils}/bin/false\n") deniedModules
+        + "options nf_conntrack nf_conntrack_helper=0\n";
 
       boot = {
         # Kernel memory initialization and allocator hardening.
@@ -67,6 +68,7 @@
           "slab_nomerge"
           "init_on_alloc=1"
           "init_on_free=1"
+          "hash_pointers=always"
         ];
 
         kernel.sysctl = {
@@ -91,8 +93,12 @@
           "fs.protected_symlinks" = 1;
           "fs.protected_hardlinks" = 1;
 
-          # Restrict Magic SysRq key to safe operations (sync)
-          "kernel.sysrq" = 16;
+          # Restrict Magic SysRq key to SAK only
+          "kernel.sysrq" = 4;
+
+          # Maximize userland ASLR entropy (x86_64 64-bit / 32-bit compat)
+          "vm.mmap_rnd_bits" = 32;
+          "vm.mmap_rnd_compat_bits" = 16;
 
           # Restrict auto-loading of TTY line disciplines to prevent privilege escalation via unused drivers
           "dev.tty.ldisc_autoload" = 0;

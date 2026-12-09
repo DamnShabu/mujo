@@ -65,19 +65,23 @@
           Context.filesystems = ["!host" "~/Projects"];
           Context.devices = ["!all" "dri"];
           "Session Bus Policy" = noEscape // noKeyring;
+          Environment.USE_X11 = "false";
         };
         # As VSCodium: its terminal and language servers (downloaded, run
         # with its rights) stay in the sandbox, and it sees ~/Projects only,
         # not ~/nixconf (which root builds) or the keyring.
         "dev.zed.Zed" = {
+          Context.sockets = ["wayland" "!x11" "!fallback-x11" "!ssh-auth" "!pulseaudio"];
           Context.filesystems = ["!home" "!host" "~/Projects"];
           Context.devices = ["!all" "dri"];
           "Session Bus Policy" = noEscape // noKeyring;
         };
         "md.obsidian.Obsidian" = {
+          Context.sockets = ["wayland" "!x11" "!fallback-x11" "!ssh-auth"];
           # its vaults (obsidian.json)
-          Context.filesystems = ["!home" "!/mnt" "!/media" "~/Documents/obsidianVaults" "~/Projects/drawn-from-below" "~/nixconf/reports"];
+          Context.filesystems = ["!home" "!/mnt" "!/media" "!xdg-run/gnupg" "~/Documents/obsidianVaults" "~/Projects/drawn-from-below" "~/nixconf/reports"];
           "Session Bus Policy" = noKeyring;
+          Environment.USE_X11 = "false";
         };
         "io.yoyogames.GameMakerBeta".Context.filesystems = ["!home" "~/Projects" "~/GameMakerProjects:create"];
       };

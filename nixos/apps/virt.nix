@@ -51,7 +51,29 @@
         -- ${config.virtualisation.libvirtd.qemu.package}/bin/qemu-system-x86_64 "$@"
     '';
   in {
-    virtualisation.libvirtd.enable = true;
+    virtualisation.libvirtd = {
+      enable = true;
+      # x86 only: no other targets, no ARM/RISC-V/LoongArch edk2 images (~290 MiB).
+      # No capstone (debug-log disassembler), brltty (braille display), or rutabaga
+      # (gfxstream; 3D here is virglrenderer) (-66 MiB). Rebuilds qemu.
+      qemu.package =
+        (pkgs.qemu_kvm.override {
+          capstoneSupport = false;
+          brlttySupport = false;
+          rutabagaSupport = false;
+        }).overrideAttrs (o: {
+          postFixup =
+            (o.postFixup or "")
+            + ''
+              rm $out/share/qemu/edk2-{aarch64,arm,riscv,loongarch64}-* $out/share/qemu/firmware/60-edk2-{aarch64,arm,riscv64,loongarch64}.json
+            '';
+        });
+    };
+    # Cloud Hypervisor driver unused (QEMU only); its unit kept cloud-hypervisor (-15 MiB).
+    systemd.services.virtchd.enable = false;
+    # No Xen guests (QEMU/KVM only): drops xen and OVMF-xen. An overlay so
+    # virt-manager's libvirt-python shares it (-130 MiB).
+    nixpkgs.overlays = [(_: prev: {libvirt = prev.libvirt.override {enableXen = false;};})];
     programs.virt-manager.enable = true;
     # Windows 11 refuses to install without a TPM. Here, not in
     # libvirtd.qemu.swtpm: that only reaches the system daemon's PATH.
@@ -77,7 +99,8 @@
       # why the base must stay free of BitLocker.
       (pkgs.writeShellApplication {
         name = "win-clone";
-        runtimeInputs = [pkgs.qemu-utils pkgs.virt-manager];
+        # libvirt's qemu has qemu-img; qemu-utils would be a second qemu (-28 MiB)
+        runtimeInputs = [config.virtualisation.libvirtd.qemu.package pkgs.virt-manager];
         text = ''
           name=''${1:?usage: win-clone NAME}
           dir="$HOME/.local/share/libvirt/images"

@@ -169,6 +169,21 @@ ensure_rcon() {
   fi
 }
 
+playit_tunnel_addr() {
+  local json="$1" port="$2"
+  [ -n "$json" ] && [ -n "$port" ] || return 0
+  printf '%s' "$json" | jq -r --arg port "$port" '
+    [ (.data?.tunnels? // [])[]
+      | select((.origin?.data?.local_port? | tostring) == $port)
+      | select(.alloc?.status? == "allocated")
+      | .alloc.data
+      | if (.assigned_srv // "") != "" then .assigned_srv
+        elif (.assigned_domain // "") != "" and .port_start != null then "\(.assigned_domain):\(.port_start)"
+        else empty end
+    ] | first // empty
+  ' 2>/dev/null || true
+}
+
 # --- Self-test ---
 
 self_test() {
@@ -262,6 +277,19 @@ EOF
   assert_eq "jvm_set_ram adds missing Xmx" "$(jvm_get_xmx "$jvm2")" "6G"
   assert_eq "jvm_set_ram keeps commented Xmx" "$(grep -c '^# -Xmx4G$' "$jvm2")" "1"
 
+  local tunnels_sample='{"status":"success","data":{"tunnels":[
+    {"id":"1","alloc":{"status":"allocated","data":{"assigned_domain":"example.gl.joinmc.link","assigned_srv":null,"port_start":12345}},"origin":{"type":"agent","data":{"local_ip":"127.0.0.1","local_port":25565}}},
+    {"id":"2","alloc":{"status":"allocated","data":{"assigned_domain":"other.gl.joinmc.link","assigned_srv":"play.example.com","port_start":23456}},"origin":{"type":"agent","data":{"local_ip":"127.0.0.1","local_port":25566}}},
+    {"id":"3","alloc":{"status":"pending"},"origin":{"type":"agent","data":{"local_ip":"127.0.0.1","local_port":25567}}},
+    {"id":"4","alloc":{"status":"allocated","data":{"assigned_domain":"m.joinmc.link","assigned_srv":null,"port_start":34567}},"origin":null}
+  ]}}'
+  assert_eq "playit_tunnel_addr domain:port" "$(playit_tunnel_addr "$tunnels_sample" "25565")" "example.gl.joinmc.link:12345"
+  assert_eq "playit_tunnel_addr assigned_srv" "$(playit_tunnel_addr "$tunnels_sample" "25566")" "play.example.com"
+  assert_eq "playit_tunnel_addr pending" "$(playit_tunnel_addr "$tunnels_sample" "25567")" ""
+  assert_eq "playit_tunnel_addr unmatched port" "$(playit_tunnel_addr "$tunnels_sample" "25568")" ""
+  assert_eq "playit_tunnel_addr empty list" "$(playit_tunnel_addr '{"status":"success","data":{"tunnels":[]}}' "25565")" ""
+  assert_eq "playit_tunnel_addr empty input" "$(playit_tunnel_addr "" "25565")" ""
+
   rm -rf "$tmp"
   return "$fails"
 }
@@ -315,9 +343,25 @@ status_color() {
   case "$1" in
     running) printf '%s' "$MUJO_GREEN" ;;
     starting | stopping) printf '%s' "$MUJO_YELLOW" ;;
-    failed) printf '%s' "$MUJO_RED" ;;
+    failed | unreachable) printf '%s' "$MUJO_RED" ;;
     *) printf '%s' "$MUJO_MUTED" ;;
   esac
+}
+
+container_netns() {
+  local container="$1" pid
+  pid=$(podman inspect -f '{{.State.Pid}}' "$container" 2>/dev/null || true)
+  [ -n "$pid" ] && [ "$pid" != "0" ] || return 1
+  podman unshare readlink "/proc/$pid/ns/net" 2>/dev/null || return 1
+}
+
+container_net_ok() {
+  local container="$1" infra_id c_ns i_ns
+  infra_id=$(podman pod inspect mc -f '{{.InfraContainerID}}' 2>/dev/null || true)
+  [ -n "$infra_id" ] || return 1
+  c_ns=$(container_netns "$container") || return 1
+  i_ns=$(container_netns "$infra_id") || return 1
+  [ "$c_ns" = "$i_ns" ]
 }
 
 rcon_send() {
@@ -486,24 +530,49 @@ settings_menu() {
   done
 }
 
-server_menu() {
+fix_server_network() {
   local name="$1"
+  gum confirm "Stop $name & playit, clean up pod mc if idle, and restart $name?" || return 0
+  gum spin --show-error --title "Stopping $name and playit..." -- \
+    systemctl --user stop "minecraft@$name" playit.service || {
+      pause_msg "$MUJO_RED" "Failed to stop minecraft@$name or playit.service."
+      return 1
+    }
+  if ! podman ps --filter pod=mc --format '{{.IsInfra}}' 2>/dev/null | grep -q false; then
+    podman pod rm -f mc >/dev/null 2>&1 || true
+  fi
+  server_action_ctl start "$name" "Starting $name..." || true
+}
+
+server_menu() {
+  local name="$1" tunnels_json="${2:-}"
   local props="$SERVERS_DIR/$name/server.properties"
   local jvm="$SERVERS_DIR/$name/user_jvm_args.txt"
-  local st port ram choice
+  local st port ram pub choice
 
   while true; do
     st=$(unit_status "minecraft@$name")
+    if [ "$st" = "running" ] && ! container_net_ok "mc-$name"; then
+      st="unreachable"
+    fi
     port=$(props_get "$props" "server-port")
     ram=$(jvm_get_xmx "$jvm")
+    pub=$(playit_tunnel_addr "$tunnels_json" "$port")
 
     show_header "Server · $name"
     gum style --border rounded --border-foreground "$(status_color "$st")" --padding "0 1" --width 78 \
-      "Status: $st   Port: ${port:-?}   RAM: ${ram:-?}"
+      "Status: $st   Port: ${port:-?}   RAM: ${ram:-?}" \
+      "LAN:    localhost:${port:-?}   Public: ${pub:-no tunnel}"
     echo ""
+    if [ "$st" = "unreachable" ]; then
+      gum style --foreground "$MUJO_RED" \
+        "Warning: mc-$name is not in pod mc's network namespace (unreachable)."
+      echo ""
+    fi
 
     local -a opts=()
-    if [ "$st" = "running" ] || [ "$st" = "starting" ]; then
+    if [ "$st" = "running" ] || [ "$st" = "starting" ] || [ "$st" = "unreachable" ]; then
+      [ "$st" = "unreachable" ] && opts+=("Fix network (restart server)")
       opts+=("Stop" "Restart" "Console" "Send command" "Settings" "Back")
     else
       opts+=("Start" "Console" "Settings" "Back")
@@ -511,6 +580,7 @@ server_menu() {
 
     choice=$(gum choose --header "Action (Esc to go back):" "${opts[@]}") || return 0
     case "$choice" in
+      "Fix network (restart server)") fix_server_network "$name" ;;
       Start) server_action_ctl start "$name" "Starting $name (may pull image on first run)..." || true ;;
       Stop) server_action_ctl stop "$name" "Stopping $name..." || true ;;
       Restart) server_action_ctl restart "$name" "Restarting $name..." || true ;;
@@ -523,6 +593,17 @@ server_menu() {
 }
 
 PLAYIT_API="${MUJO_PLAYIT_API:-https://api.playit.gg}"
+
+playit_tunnels_json() {
+  [ -s "$PLAYIT_SECRET" ] || return 0
+  local key
+  key=$(tr -d '[:space:]' < "$PLAYIT_SECRET" 2>/dev/null) || return 0
+  [ -n "$key" ] || return 0
+  curl -sfS --max-time 5 -X POST "$PLAYIT_API/tunnels/list" \
+    -H "Authorization: Agent-Key $key" \
+    -H 'Content-Type: application/json' \
+    -d '{"tunnel_id":null,"agent_id":null}' 2>/dev/null || true
+}
 
 save_playit_secret() {
   local secret="$1"
@@ -619,34 +700,62 @@ playit_claim_ui() {
 }
 
 playit_menu() {
-  local st secret_state choice secret
+  local st secret_state tunnels_json choice secret s p url
 
   while true; do
     st=$(unit_status "playit.service")
+    if [ "$st" = "running" ] && ! container_net_ok "playit"; then
+      st="unreachable"
+    fi
     if [ -s "$PLAYIT_SECRET" ]; then
       secret_state="present ($PLAYIT_SECRET)"
     else
       secret_state="missing ($PLAYIT_SECRET)"
     fi
+    tunnels_json=$(playit_tunnels_json)
 
     show_header "playit.gg tunnel"
     gum style --border rounded --border-foreground "$(status_color "$st")" --padding "0 1" --width 78 \
       "Service: $st" \
       "Secret:  $secret_state"
+    if [ "$st" = "failed" ] || [ "$st" = "starting" ]; then
+      local jlog err_lines=""
+      jlog=$(journalctl --user -u playit.service -n 50 -o cat 2>/dev/null || true)
+      if [ -n "$jlog" ]; then
+        err_lines=$(printf '%s\n' "$jlog" | grep -iE 'error|fail|denied' | tail -n 8 || true)
+        [ -n "$err_lines" ] || err_lines=$(printf '%s\n' "$jlog" | tail -n 8)
+      fi
+      if [ -n "$err_lines" ]; then
+        echo ""
+        gum style --border rounded --border-foreground "$MUJO_RED" --padding "0 1" --width 78 \
+          "$err_lines"
+      fi
+    fi
     if [ ! -s "$PLAYIT_SECRET" ]; then
       echo ""
       gum style --foreground "$MUJO_YELLOW" \
         "Link this machine to your playit.gg account via \"Claim in browser\"."
+    elif [ -n "$tunnels_json" ]; then
+      while IFS= read -r s; do
+        [ -n "$s" ] || continue
+        p=$(props_get "$SERVERS_DIR/$s/server.properties" "server-port")
+        [ -n "$p" ] || continue
+        if [ -z "$(playit_tunnel_addr "$tunnels_json" "$p")" ]; then
+          echo ""
+          gum style --foreground "$MUJO_YELLOW" \
+            "no playit tunnel for :$p ($s) — add one on playit.gg: Minecraft Java → 127.0.0.1:$p"
+        fi
+      done < <(list_servers)
     fi
     echo ""
 
     local -a opts=()
-    if [ "$st" = "running" ] || [ "$st" = "starting" ]; then
+    if [ "$st" = "running" ] || [ "$st" = "starting" ] || [ "$st" = "unreachable" ]; then
       opts+=("Stop" "Restart")
     else
       opts+=("Start")
     fi
-    opts+=("Claim in browser" "Paste secret" "Back")
+    opts+=("Open playit.gg tunnels" "Claim in browser" "Paste secret" "Back")
 
     choice=$(gum choose --header "playit action (Esc to go back):" "${opts[@]}") || return 0
     case "$choice" in
@@ -665,6 +774,15 @@ playit_menu() {
       Restart)
         gum spin --show-error --title "Restarting playit.service..." -- systemctl --user restart playit.service ||
           pause_msg "$MUJO_RED" "Failed to restart playit.service."
+        ;;
+      "Open playit.gg tunnels")
+        url="https://playit.gg/account/tunnels"
+        if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null 2>&1; then
+          xdg-open "$url" >/dev/null 2>&1 &
+          pause_msg "$MUJO_CYAN" "Opened $url"
+        else
+          pause_msg "$MUJO_CYAN" "Open in browser: $url"
+        fi
         ;;
       "Claim in browser")
         playit_claim_ui "$st"
@@ -703,16 +821,21 @@ main() {
 
   while true; do
     local -a items=()
-    local s st port ram playit_st choice
+    local s st port ram pub tunnels_json playit_st choice
 
+    tunnels_json=$(playit_tunnels_json)
     show_header "Servers in $SERVERS_DIR"
 
     while IFS= read -r s; do
       [ -n "$s" ] || continue
       st=$(unit_status "minecraft@$s")
+      if [ "$st" = "running" ] && ! container_net_ok "mc-$s"; then
+        st="unreachable"
+      fi
       port=$(props_get "$SERVERS_DIR/$s/server.properties" "server-port")
       ram=$(jvm_get_xmx "$SERVERS_DIR/$s/user_jvm_args.txt")
-      items+=("$(printf '%-22s  %-9s  :%-5s  %s' "$s" "$st" "${port:-?}" "${ram:-?}")")
+      pub=$(playit_tunnel_addr "$tunnels_json" "$port")
+      items+=("$(printf '%-22s  %-11s  %-4s  localhost:%-5s  %s' "$s" "$st" "${ram:-?}" "${port:-?}" "${pub:-no tunnel}")")
     done < <(list_servers)
 
     if [ "${#items[@]}" -eq 0 ]; then
@@ -721,6 +844,9 @@ main() {
     fi
 
     playit_st=$(unit_status "playit.service")
+    if [ "$playit_st" = "running" ] && ! container_net_ok "playit"; then
+      playit_st="unreachable"
+    fi
     items+=("playit ($playit_st)" "Quit")
 
     choice=$(gum choose --header "Select server or tool:" "${items[@]}") || break
@@ -732,7 +858,7 @@ main() {
         playit_menu
         ;;
       *)
-        server_menu "${choice%% *}"
+        server_menu "${choice%% *}" "$tunnels_json"
         ;;
     esac
   done

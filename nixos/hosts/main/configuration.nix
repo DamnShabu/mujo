@@ -12,7 +12,12 @@
     ];
   };
 
-  flake.nixosModules.hostCommon = {lib, ...}: {
+  flake.nixosModules.hostCommon = {
+    config,
+    lib,
+    pkgs,
+    ...
+  }: {
     imports = [
       ./_boot.nix
       ./_networking.nix
@@ -33,7 +38,7 @@
       self.nixosModules.pi
       self.nixosModules.vm-mcp
       self.nixosModules.herdr
-      self.nixosModules.brave-origin
+      self.nixosModules.helium
       self.nixosModules.discord
       self.nixosModules.picked
       self.nixosModules.steam
@@ -78,7 +83,50 @@
     nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
 
     programs.appimage.enable = true;
-    programs.appimage.binfmt = true;
+    # No programs.appimage.binfmt: systemd-binfmt held sysinit.target (and greetd) ~0.9 s.
+    # The same appimage-run handler is registered off the critical path instead, so
+    # executing an .appimage (Gear Lever, file managers) works without fuse2 (gone from nixpkgs).
+    systemd.services.appimage-binfmt = {
+      description = "Register AppImage binfmt handler (appimage-run)";
+      wantedBy = ["multi-user.target"];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      path = [pkgs.util-linux];
+      script = ''
+        d=/proc/sys/fs/binfmt_misc
+        mountpoint -q $d || mount -t binfmt_misc binfmt_misc $d
+        [ -e $d/appimage ] || echo ':appimage:M::\x7fELF....AI\x02:\xff\xff\xff\xff\x00\x00\x00\x00\xff\xff\xff:${lib.getExe config.programs.appimage.package}:' > $d/register
+      '';
+    };
+
+    # Use the host's configured glibcLocales in FHS envs instead of the full 223 MiB all-locales package.
+    nixpkgs.overlays = [
+      (final: prev: {
+        # zbarimg only (yami's QR from screenshots): no zbarcam GUIs (Qt5, GTK3), no ghostscript
+        zbar = prev.zbar.override {
+          enableVideo = false;
+          withXorg = false;
+          imagemagickBig = final.imagemagick;
+        };
+        # No GStreamer media backend (GtkVideo playback): drops gst-plugins-bad, flite, wildmidi (-134 MiB).
+        # Rebuilds every gtk4 dependent (ffmpeg, sdl3, nautilus, gamescope, ...) locally.
+        gtk4 = prev.gtk4.overrideAttrs (o: {
+          buildInputs = builtins.filter (p: !builtins.elem p [prev.gst_all_1.gst-plugins-base prev.gst_all_1.gst-plugins-bad]) o.buildInputs;
+          mesonFlags = o.mesonFlags ++ ["-Dmedia-gstreamer=disabled"];
+        });
+        buildFHSEnvBubblewrap = final.callPackage (final.path + "/pkgs/build-support/build-fhsenv-bubblewrap") {
+          callPackage = pkg: args:
+            final.callPackage pkg (
+              args
+              // {
+                pkgs = final // {glibcLocales = config.i18n.glibcLocales;};
+              }
+            );
+        };
+      })
+    ];
 
     system.stateVersion = "25.11";
   };

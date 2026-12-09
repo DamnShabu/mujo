@@ -91,30 +91,6 @@ vnc type secretsecret key enter; sleep 15; shot 3c3-sentry-unlock
 check "sentry: data back" "$open_data && ! dmsetup info data | grep -q SUSPENDED"
 check "sentry: session unlocked" "! $session_locked"
 
-# Suspend (data-sleep.nix): the programs frozen and pushed to the swapfile on
-# the data volume, the key wiped, the password brings it back. A program that
-# holds a known string stands in for the user's.
-root "runuser -u \$(id -un 1000) -- env XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --unit=mujo-test-secret bash -c 'x=\$(printf MUJOSECRET%.0s {1..200000}); sleep infinity'" >/dev/null
-sleep 3
-key_before=$(root 'dmsetup table --showkeys data | cut -d" " -f5' | tr -d '[:space:]')
-sleep_verb=suspend
-# shortcut: in this VM virtio-gpu (virgl) never signals its fence after S3, so yami-shell hangs and the lock-screen steps after this fail; upgrade when the VM GPU survives resume
-root "systemctl $sleep_verb" >/dev/null 2>&1
-sleep 20
-qmp system_wakeup >/dev/null; sleep 10; shot 3b-suspend-wake
-check "suspend: data suspended, key wiped" "dmsetup info data | grep -q SUSPENDED && [ \"\$(dmsetup table --showkeys data | cut -d' ' -f5)\" != '$key_before' ]"
-check "suspend: lock screen asks for the data password" "[ -e /run/mujo/data-locked ] && $session_locked"
-check "suspend: the program's memory went to the data volume" "c=\$(find /sys/fs/cgroup/user.slice -name mujo-test-secret.service) && [ \$(cat \$c/memory.current) -lt 1048576 ] && [ \$(cat \$c/cgroup.freeze) = 1 ]"
-check "suspend: no other swap active" "! grep -q zram /proc/swaps"
-vnc type wrongpass key enter; sleep 12
-check "wake wrong password: still suspended" "dmsetup info data | grep -q SUSPENDED"
-vnc type secretsecret key enter; sleep 15; shot 3c-resume
-check "wake: data back" "$open_data && ! dmsetup info data | grep -q SUSPENDED"
-check "wake: session unlocked" "! $session_locked"
-check "wake: the program runs again" "c=\$(find /sys/fs/cgroup/user.slice -name mujo-test-secret.service) && [ \$(cat \$c/cgroup.freeze) = 0 ]"
-check "wake: zram back, swapfile off" "grep -q zram /proc/swaps && ! grep -q swapfile /proc/swaps"
-check "wake: swap limits restored" "[ \$(cat /sys/fs/cgroup/system.slice/memory.swap.max) = max ]"
-
 logout; shot 3d-logout
 check "logout: data closed" "$locked_data"
 
@@ -156,6 +132,34 @@ check "guest logout: rebooted again" "[ \$(cat /proc/sys/kernel/random/boot_id) 
 check "guest logout: data closed" "$locked_data"
 check "guest logout: home wiped" "! [ -e /home/guest/left-behind ] && [ -d /home/guest ]"
 check "guest logout: its /tmp files wiped" "! [ -e /tmp/guest-left-behind ]"
+
+# back on the locked owner session after the guest's restart: open the data for the suspend
+vnc type secretsecret key enter; sleep 15; shot 9-unlock
+check "unlock after the guest: data open" "$open_data"
+
+# Suspend (data-sleep.nix): the programs frozen and pushed to the swapfile on
+# the data volume, the key wiped, the password brings it back. A program that
+# holds a known string stands in for the user's.
+root "runuser -u \$(id -un 1000) -- env XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --unit=mujo-test-secret bash -c 'x=\$(printf MUJOSECRET%.0s {1..200000}); sleep infinity'" >/dev/null
+sleep 3
+key_before=$(root 'dmsetup table --showkeys data | cut -d" " -f5' | tr -d '[:space:]')
+sleep_verb=suspend
+# shortcut: last, as in this VM virtio-gpu (virgl) breaks after S3: the next logout resets the VM into a hung firmware; upgrade when the VM GPU survives resume
+root "systemctl $sleep_verb" >/dev/null 2>&1
+sleep 20
+qmp system_wakeup >/dev/null; sleep 10; shot 3b-suspend-wake
+check "suspend: data suspended, key wiped" "dmsetup info data | grep -q SUSPENDED && [ \"\$(dmsetup table --showkeys data | cut -d' ' -f5)\" != '$key_before' ]"
+check "suspend: lock screen asks for the data password" "[ -e /run/mujo/data-locked ] && $session_locked"
+check "suspend: the program's memory went to the data volume" "c=\$(find /sys/fs/cgroup/user.slice -name mujo-test-secret.service) && [ \$(cat \$c/memory.current) -lt 1048576 ] && [ \$(cat \$c/cgroup.freeze) = 1 ]"
+check "suspend: no other swap active" "! grep -q zram /proc/swaps"
+vnc type wrongpass key enter; sleep 12
+check "wake wrong password: still suspended" "dmsetup info data | grep -q SUSPENDED"
+vnc type secretsecret key enter; sleep 15; shot 3c-resume
+check "wake: data back" "$open_data && ! dmsetup info data | grep -q SUSPENDED"
+check "wake: session unlocked" "! $session_locked"
+check "wake: the program runs again" "c=\$(find /sys/fs/cgroup/user.slice -name mujo-test-secret.service) && [ \$(cat \$c/cgroup.freeze) = 0 ]"
+check "wake: zram back, swapfile off" "grep -q zram /proc/swaps && ! grep -q swapfile /proc/swaps"
+check "wake: swap limits restored" "[ \$(cat /sys/fs/cgroup/system.slice/memory.swap.max) = max ]"
 
 echo "$fails failed"
 exit $((fails > 0))

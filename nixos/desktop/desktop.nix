@@ -129,6 +129,8 @@
     ];
 
     services.gvfs.enable = true;
+    # no smb:// browsing: samba is 86 MiB of the closure
+    services.gvfs.package = pkgs.gvfs.override {samba = null;};
 
     # yami-files is the file manager; without this folders open in whatever
     # claims inode/directory first (VSCodium).
@@ -150,9 +152,14 @@
       cm_unicode
       corefonts
       unifont
-      material-symbols
+      # nixpkgs' defaults minus noto-fonts-cjk-serif (CJK renders with yami's
+      # noto-fonts-cjk-sans), FreeFont and TeX Gyre (-70 MiB)
+      dejavu_fonts
+      liberation_ttf
+      noto-fonts-color-emoji
     ];
 
+    fonts.enableDefaultPackages = false;
     fonts.fontconfig = {
       enable = true;
       antialias = true;
@@ -184,6 +191,8 @@
       #   and the data stays open;
       # - loop-setup hands any image the user builds to the kernel's
       #   filesystem parsers;
+      # - filesystem-mount* does the same with any USB stick plugged in
+      #   (asked once, kept 5 min, so a stick of several partitions is one prompt);
       # - Flatpak (its own 50-flatpak.rules lets wheel) adds remotes and
       #   system apps into persisted /var/lib/flatpak;
       # - bolt authorizes Thunderbolt devices (DMA, the IOMMU is off).
@@ -198,6 +207,9 @@
               action.id.indexOf("org.freedesktop.bolt.") == 0) {
             return polkit.Result.AUTH_ADMIN;
           }
+          if (action.id.indexOf("org.freedesktop.udisks2.filesystem-mount") == 0) {
+            return polkit.Result.AUTH_ADMIN_KEEP;
+          }
         });
       '';
     };
@@ -209,7 +221,8 @@
       # AMD-only (services.xserver.videoDrivers = ["amdgpu"]), and
       # enableRedistributableFirmware — already true — covers it.
       enableRedistributableFirmware = true;
-      bluetooth.enable = false;
+      # Beats yami's mkDefault true; the generic installer sets true in _machine.nix.
+      bluetooth.enable = lib.mkOverride 999 false;
       graphics = {
         enable = true;
         # No 32-bit GL on the host (-820 MiB): Steam is a Flatpak and brings

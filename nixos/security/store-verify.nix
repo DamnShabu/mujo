@@ -21,19 +21,19 @@
 
     # stdin: store paths relative to the cwd (the root they live under).
     # stdout: "<sha256> <path>" per path, sorted.
-    hash = pkgs.writeShellApplication {
-      name = "mujo-store-hash";
-      runtimeInputs = with pkgs; [coreutils findutils];
-      text = ''
-        if [ "''${1:-}" = one ]; then
-          h=$({ find "$2" -printf '%y %m %p -> %l\n' | LC_ALL=C sort
-                find "$2" -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
-              } | sha256sum)
-          echo "''${h%% *} $2"
-          exit
-        fi
-        xargs -r -P"$(nproc)" -n1 "$0" one | LC_ALL=C sort -k2
+    hash = pkgs.stdenv.mkDerivation {
+      pname = "mujo-store-hash";
+      version = "1";
+      src = ./_store-hash.c;
+      dontUnpack = true;
+      buildInputs = [pkgs.openssl];
+      buildPhase = ''
+        $CC -O2 -Wall -Wextra -Werror -pthread "$src" -lcrypto -o mujo-store-hash
       '';
+      installPhase = ''
+        install -Dm755 mujo-store-hash "$out/bin/mujo-store-hash"
+      '';
+      meta.mainProgram = "mujo-store-hash";
     };
 
     # Run by the lzbt wrapper (hosts/main/_boot.nix) after install, with the
@@ -138,7 +138,7 @@
           ExecStart = lib.getExe verify;
         };
         # The initrd copies only what is listed: these scripts' PATH entries.
-        path = [verify hash] ++ (with pkgs; [coreutils findutils diffutils gnused openssl]);
+        path = [verify hash] ++ (with pkgs; [coreutils diffutils gnused openssl]);
       };
     };
 }

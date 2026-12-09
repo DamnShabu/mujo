@@ -33,6 +33,20 @@
         enable = true;
         args = ["-S" "warning"];
       };
+      gitleaks = {
+        enable = true;
+        name = "gitleaks";
+        entry = "${pkgs.gitleaks}/bin/gitleaks git --staged --no-banner";
+        pass_filenames = false;
+      };
+      no-bidi-unicode = {
+        enable = true;
+        name = "no-bidi-unicode";
+        types = ["text"];
+        entry = toString (pkgs.writeShellScript "no-bidi-unicode" ''
+          ! LC_ALL=C.UTF-8 ${pkgs.gnugrep}/bin/grep -IHnP '[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]' "$@"
+        '');
+      };
     };
 
     devShells.default = pkgs.mkShell {

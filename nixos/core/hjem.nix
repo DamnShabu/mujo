@@ -49,14 +49,41 @@
       [include]
         path = ~/.gitconfig.local
     '';
+
+    gpgconf = pkgs.writeText "gpg.conf" ''
+      no-emit-version
+      no-comments
+      throw-keyids
+      keyid-format 0xlong
+    '';
   in {
     imports = [
       inputs.hjem.nixosModules.default
     ];
 
     config = {
-      persistence.data.files = [
-        ".gitconfig.local"
+      persistence.data = {
+        directories = [
+          {
+            directory = ".gnupg";
+            mode = "0700";
+          }
+        ];
+        files = [
+          ".gitconfig.local"
+        ];
+      };
+
+      programs.ssh.extraConfig = ''
+        Host *
+          VisualHostKey yes
+          KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256
+          HashKnownHosts yes
+      '';
+
+      environment.systemPackages = with pkgs; [
+        mat2
+        exiftool
       ];
 
       hjem = {
@@ -67,6 +94,7 @@
 
           files = {
             ".gitconfig".source = gitconfig;
+            ".gnupg/gpg.conf".source = gpgconf;
           };
         };
 

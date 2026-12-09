@@ -23,12 +23,10 @@
       pkgs.dust
       pkgs.ripgrep
       pkgs.imv
-      pkgs.mpv
+      selfpkgs.mpv
       pkgs.jq
-      pkgs.lazygit
       pkgs.nh
       selfpkgs.git
-      pkgs.gh
     ];
   };
 

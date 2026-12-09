@@ -50,6 +50,7 @@ nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [p
 python3 nixos/security/sentry/check.py           # mujo-sentry input-anomaly scoring
 bash nixos/security/store-verify-check.sh        # store tamper check: sign, verify, tampered copies (~30 s)
 bash nixos/services/mujo-mc.sh --self-test       # mujo-mc server.properties / user_jvm_args.txt / RCON helpers
+bash nixos/core/persist-dirs-check.sh            # impermanence single-process perl dir creator vs upstream bash
 ```
 
 ## CORE CONSTRAINTS

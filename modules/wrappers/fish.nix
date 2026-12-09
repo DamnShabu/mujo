@@ -213,7 +213,6 @@
         abbr -a gsta 'git stash push'
         abbr -a gstp 'git stash pop'
         abbr -a gstl 'git stash list'
-        abbr -a lg 'lazygit'
 
         # Modern CLI tools (eza, dust, ripgrep)
         abbr -a l 'eza -lh --group-directories-first --icons'

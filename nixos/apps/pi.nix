@@ -22,15 +22,16 @@
         inherit (pkgs) nodejs;
       };
 
-    # PyMuPDF builds mupdf with OCR, which drags in tesseract's data for
-    # every language (~1 GB); English only.
-    pdfPython = pkgs.python3.withPackages (p: [
-      (p.pymupdf.override {
-        mupdf = pkgs.mupdf.override {
-          tesseract = pkgs.tesseract.override {enableLanguages = ["eng"];};
-        };
-      })
-    ]);
+    # pdf-reader's python, realised on first use (not in the closure, -85 MiB),
+    # from the locked nixpkgs. PyMuPDF builds mupdf with OCR, which drags in
+    # tesseract's data for every language (~1 GB); English only.
+    pdfPython = pkgs.writeShellScript "pdf-python" ''
+      exec nix shell --expr '
+        let pkgs = (builtins.getFlake "github:NixOS/nixpkgs/${inputs.nixpkgs.rev}").legacyPackages.${pkgs.stdenv.hostPlatform.system};
+        in pkgs.python3.withPackages (p: [(p.pymupdf.override {
+          mupdf = pkgs.mupdf.override {tesseract = pkgs.tesseract.override {enableLanguages = ["eng"];};};
+        })])' -c python3 "$@"
+    '';
 
     # pi-code-render (npm): fenced code blocks in replies as themed cards with
     # a [COPY] button, instead of pi's literal ``` fences. It patches pi's
@@ -132,15 +133,13 @@
 
       ln -s ${nodeModules "${cfgSrc}/extensions/bash-guard"}/node_modules bash-guard/node_modules
       ln -s ${nodeModules "${cfgSrc}/extensions/web-fetch"}/node_modules web-fetch/node_modules
-      # nixpkgs' playwright-core driving the Brave already installed
-      # (brave-origin.nix) instead of playwright's browser set (~1.1 GB). A fresh
-      # Brave Origin profile opens its startup page, which playwright waits
-      # on forever; the flag skips it.
+      # nixpkgs' playwright-core driving the Helium already installed
+      # (helium.nix) instead of playwright's browser set (~1.1 GB).
       mkdir browser/node_modules
       ln -s ${pkgs.playwright-driver} browser/node_modules/playwright-core
       substituteInPlace browser/index.ts --replace-fail \
         'launchPersistentContext(profileDir, {' \
-        'launchPersistentContext(profileDir, { executablePath: "${lib.getExe pkgs.brave-origin}", args: ["--skip-origin-startup-dialog"],'
+        'launchPersistentContext(profileDir, { executablePath: "${lib.getExe pkgs.helium}",'
       # Render mermaid on demand so mermaid-cli stays out of the system closure.
       mkdir -p visual-tools/node_modules/.bin
       ln -s ${pkgs.writeShellScript "mmdc" ''exec nix run nixpkgs#mermaid-cli -- "$@"''} visual-tools/node_modules/.bin/mmdc
@@ -151,10 +150,16 @@
       done
       cp -r ${learn}/skills/{teach,visualize} .
       cp -r ${ponytail}/skills/ponytail* .
+      cp -r ${./pi-skills}/* .
       chmod -R u+w .
       # pdf-reader runs SKILL_DIR/.venv/bin/python
       mkdir -p pdf-reader/.venv/bin
-      ln -s ${pdfPython}/bin/python3 pdf-reader/.venv/bin/python
+      ln -s ${pdfPython} pdf-reader/.venv/bin/python
+      # Run yt-dlp on demand so yt-dlp (and deno) stay out of the system closure.
+      substituteInPlace youtube-transcript/fetch_transcript.py \
+        --replace-fail '"yt-dlp",' '"nix", "run", "nixpkgs#yt-dlp", "--",'
+      substituteInPlace youtube-transcript/SKILL.md \
+        --replace-fail '- `yt-dlp` on PATH (`brew install yt-dlp`)' '- `yt-dlp` fetched on demand via `nix run nixpkgs#yt-dlp`'
 
       # Opus orchestrates (pi-orchestrator.ts). scout, researcher and worker
       # run in the Antigravity CLI on Gemini (pi-agents/*.md); learn's
@@ -170,14 +175,14 @@
       name = "pi-coding-agent";
       paths = [self.packages.${pkgs.stdenv.hostPlatform.system}.pi-coding-agent];
       nativeBuildInputs = [pkgs.makeWrapper];
-      # Tools the preset shells out to: tmux (subagent panes), yt-dlp
-      # (youtube-transcript), rsvg-convert (svg-maker), python3 (skills).
+      # Tools the preset shells out to: tmux (subagent panes),
+      # rsvg-convert (svg-maker), python3 (skills).
       # The browser's profile defaults to its own (read-only) extension dir.
       # Ponytail starts on its highest level; /ponytail switches per session.
       # agy runs the Gemini subagents.
       postBuild = ''
         wrapProgram $out/bin/pi \
-          --prefix PATH : ${lib.makeBinPath (with pkgs; [tmux yt-dlp librsvg python3 antigravity-cli])} \
+          --prefix PATH : ${lib.makeBinPath (with pkgs; [tmux librsvg python3 antigravity-cli])} \
           --set-default PI_BROWSER_PROFILE ${home}/.pi/agent/browser-profile \
           --set-default PONYTAIL_DEFAULT_MODE ultra
       '';

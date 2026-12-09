@@ -67,6 +67,7 @@ Issues and specifications live on GitHub in `DamnShabu/mujo` and are managed wit
 ```bash
 nh os switch ~/nixconf/                                        # apply (everyday)
 pkexec nixos-rebuild switch --flake /home/user/nixconf#main   # apply (raw; accept polkit prompt)
+nix flake update helium-flake                                  # pull latest Helium (weekly upstream releases)
 nix flake check                                                # evaluate + treefmt + pre-commit
 nix fmt                                                        # format Nix files
 nix develop -c true                                            # (re)install git pre-commit hook
