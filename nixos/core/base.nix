@@ -1,6 +1,11 @@
 {
   flake.nixosModules.base = {lib, ...}: {
     options = {
+      # Optional parts of hostCommon, all on by default (main); the generic
+      # installer writes `false` for the ones declined into _machine.nix.
+      mujo.features = lib.genAttrs ["gaming" "minecraft" "searxng" "agents" "discord"] (name: {
+        enable = lib.mkEnableOption "the ${name} feature (nixos/README.md)" // {default = true;};
+      });
       preferences = {
         user = {
           name = lib.mkOption {

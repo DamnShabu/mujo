@@ -4,11 +4,16 @@
 # pi.nix). `herdr-new` (Mod+Shift+A, modules/wrappers/niri/niri.nix) opens a new
 # herdr workspace in ~ with a plain shell.
 {self, ...}: {
-  flake.nixosModules.herdr = {pkgs, ...}: let
+  flake.nixosModules.herdr = {
+    config,
+    lib,
+    pkgs,
+    ...
+  }: let
     # Read-only and outside ~/.config/herdr, which is bound only once the data
     # volume opens. Colours follow the terminal's, which yami themes.
     # Settings changed in herdr's own UI therefore do not persist.
-    config = (pkgs.formats.toml {}).generate "herdr-config.toml" {
+    herdrConfig = (pkgs.formats.toml {}).generate "herdr-config.toml" {
       onboarding = false;
       # Named colours are ANSI slots, so they follow yami too. The defaults
       # paint the active row bright0 and the tab blue: solid slabs on glass.
@@ -62,7 +67,7 @@
       paths = [pkgs.herdr];
       nativeBuildInputs = [pkgs.makeWrapper];
       postBuild = ''
-        wrapProgram $out/bin/herdr --set-default HERDR_CONFIG_PATH ${config}
+        wrapProgram $out/bin/herdr --set-default HERDR_CONFIG_PATH ${herdrConfig}
       '';
     };
 
@@ -88,9 +93,11 @@
       '';
     };
   in {
-    environment.systemPackages = [herdr herdr-new];
+    config = lib.mkIf config.mujo.features.agents.enable {
+      environment.systemPackages = [herdr herdr-new];
 
-    # Session layouts, per-session sockets and logs.
-    persistence.data.directories = [".config/herdr"];
+      # Session layouts, per-session sockets and logs.
+      persistence.data.directories = [".config/herdr"];
+    };
   };
 }

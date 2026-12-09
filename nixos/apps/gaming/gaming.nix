@@ -1,5 +1,6 @@
 {
   flake.nixosModules.gaming = {
+    lib,
     config,
     pkgs,
     ...
@@ -83,52 +84,54 @@
       startupWMClass = "YGOOmega";
     };
   in {
-    programs = {
-      gamescope.enable = true;
-      # Renice while a game runs. The yami shell registers the focused game
-      # itself (settings → games → GameMode) and switches power-profiles-daemon
-      # to performance and back (→ "performance" profile), so gamemode carries
-      # no ppd hooks: they flipped the profile on every focus change and
-      # fought the shell's. ppd owns EPP and the governor; gamemode's own
-      # governor switch would fight it.
-      gamemode = {
-        enable = true;
-        # no 32-bit libgamemode in gamemoderun's path (73 MiB of i686 libs): Steam is a Flatpak
-        package = pkgs.gamemode.override {pkgsi686Linux.gamemode.lib = null;};
-        settings.general = {
-          renice = 10;
-          desiredgov = "powersave";
-          defaultgov = "powersave";
+    config = lib.mkIf config.mujo.features.gaming.enable {
+      programs = {
+        gamescope.enable = true;
+        # Renice while a game runs. The yami shell registers the focused game
+        # itself (settings → games → GameMode) and switches power-profiles-daemon
+        # to performance and back (→ "performance" profile), so gamemode carries
+        # no ppd hooks: they flipped the profile on every focus change and
+        # fought the shell's. ppd owns EPP and the governor; gamemode's own
+        # governor switch would fight it.
+        gamemode = {
+          enable = true;
+          # no 32-bit libgamemode in gamemoderun's path (73 MiB of i686 libs): Steam is a Flatpak
+          package = pkgs.gamemode.override {pkgsi686Linux.gamemode.lib = null;};
+          settings.general = {
+            renice = 10;
+            desiredgov = "powersave";
+            defaultgov = "powersave";
+          };
         };
       };
+      # Kernel NT sync objects for Proton 11 / GE: better frame pacing in
+      # CPU-bound games. Built as a module, never autoloaded; /dev/ntsync is
+      # 0666 by the driver itself.
+      boot.kernelModules = ["ntsync"];
+
+      # renice needs this group.
+      users.users.${config.preferences.user.name}.extraGroups = ["gamemode"];
+
+      environment.systemPackages = with pkgs; [
+        wfhelper
+        ygo-omega
+        ygo-omega-desktop
+      ];
+
+      persistence.data.directories = [
+        # WFHelper's login session, overlay settings and stats history.
+        ".config/WFHelper"
+        # YGO Omega itself (self-updating), with its decks, replays and login.
+        ".local/share/ygo-omega"
+        # Unity keeps settings under the company/product name.
+        ".config/unity3d/Duelists Unite"
+        # Moonlight: paired hosts and their client certificate.
+        ".config/Moonlight Game Streaming Project"
+      ];
+
+      persistence.cache.directories = [
+        "Games"
+      ];
     };
-    # Kernel NT sync objects for Proton 11 / GE: better frame pacing in
-    # CPU-bound games. Built as a module, never autoloaded; /dev/ntsync is
-    # 0666 by the driver itself.
-    boot.kernelModules = ["ntsync"];
-
-    # renice needs this group.
-    users.users.${config.preferences.user.name}.extraGroups = ["gamemode"];
-
-    environment.systemPackages = with pkgs; [
-      wfhelper
-      ygo-omega
-      ygo-omega-desktop
-    ];
-
-    persistence.data.directories = [
-      # WFHelper's login session, overlay settings and stats history.
-      ".config/WFHelper"
-      # YGO Omega itself (self-updating), with its decks, replays and login.
-      ".local/share/ygo-omega"
-      # Unity keeps settings under the company/product name.
-      ".config/unity3d/Duelists Unite"
-      # Moonlight: paired hosts and their client certificate.
-      ".config/Moonlight Game Streaming Project"
-    ];
-
-    persistence.cache.directories = [
-      "Games"
-    ];
   };
 }

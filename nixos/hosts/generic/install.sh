@@ -1197,6 +1197,17 @@ fi
 unset live_pass
 ui_confirm "$CARD_BORDER_ANSI" "Enable Bluetooth?" 1 && bt=1
 ui_confirm "$CARD_BORDER_ANSI" "Enable Mullvad VPN?" && mullvad=1
+# mujo.features.* (nixos/core/base.nix), all on unless declined one by one.
+feats=(gaming minecraft searxng agents discord)
+feat_names=("Gaming (Steam, GameMode)" "Minecraft server" "SearXNG search" "AI agents (pi, herdr, vm-mcp)" "Discord (Vesktop)")
+feat_on=(1 1 1 1 1)
+if ! ui_confirm "$CARD_BORDER_ANSI" "Install all apps (gaming, Minecraft, SearXNG, AI agents, Discord)?"; then
+  for i in "${!feats[@]}"; do
+    ui_confirm "$CARD_BORDER_ANSI" "Enable ${feat_names[i]}?" || feat_on[i]=0
+  done
+fi
+feat_off=""
+for i in "${!feats[@]}"; do [ "${feat_on[i]}" = 1 ] || feat_off+="${feat_off:+, }${feats[i]}"; done
 onoff() { if [ "$1" = 1 ]; then echo on; else echo off; fi; }
 
 # 6. Summary + typed confirmation
@@ -1208,6 +1219,7 @@ summary_lines=(
   "Username: $username (home: /home/user)"
   "Layout:   tmpfs /, 40%VG system, LUKS2 encrypted data"
   "Features: Wi-Fi $(onoff "$wifi")${ssid:+ ($ssid)}, Bluetooth $(onoff "$bt"), Mullvad $(onoff "$mullvad")"
+  "Apps:     ${feat_off:+all but }${feat_off:-all}"
 )
 [ "$bios" = 1 ] && summary_lines+=("Boot:     Legacy BIOS (GRUB; Secure Boot & store-verify off)")
 summary_lines+=("${confirm_warn}"$'\x1f'"${ANSI_RED}${ANSI_BOLD}${confirm_warn}${ANSI_RST}")
@@ -1251,6 +1263,10 @@ fi
 "
 [ "$mullvad" = 1 ] || machine_boot+="  services.mullvad-vpn.enable = false;
 "
+for i in "${!feats[@]}"; do
+  [ "${feat_on[i]}" = 1 ] || machine_boot+="  mujo.features.${feats[i]}.enable = false;
+"
+done
 cat > "$workdir/nixos/hosts/generic/_machine.nix" <<EOF
 $machine_header
   imports = [

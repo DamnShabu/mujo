@@ -193,53 +193,55 @@
     agyHooks = "${home}/.gemini/config/hooks.json";
     agyMcp = "${home}/.gemini/config/mcp_config.json";
   in {
-    environment.systemPackages = [pi pkgs.antigravity-cli];
-    environment.etc."pi-agent".source = preset;
+    config = lib.mkIf config.mujo.features.agents.enable {
+      environment.systemPackages = [pi pkgs.antigravity-cli];
+      environment.etc."pi-agent".source = preset;
 
-    # ~/.pi/agent holds auth.json (API keys / OAuth), settings and sessions.
-    # ~/.gemini holds the Antigravity CLI's (agy) login and settings.
-    persistence.data.directories = [".pi" ".gemini"];
+      # ~/.pi/agent holds auth.json (API keys / OAuth), settings and sessions.
+      # ~/.gemini holds the Antigravity CLI's (agy) login and settings.
+      persistence.data.directories = [".pi" ".gemini"];
 
-    # ~/.pi is bound only once the data volume opens (data-lock.nix), which
-    # would hide links hjem made at boot. So link the preset in after the
-    # bind, at the fixed /etc path, which each switch repoints.
-    systemd.services.pi-agent-preset = {
-      # multi-user.target too, so a switch starts it on an already-open
-      # volume; the condition skips it at boot, before the unlock.
-      wantedBy = [piMount geminiMount "multi-user.target"];
-      after = [piMount geminiMount];
-      unitConfig.ConditionPathIsMountPoint = ["${home}/.pi" "${home}/.gemini"];
-      path = [pkgs.jq];
-      serviceConfig = {
-        Type = "oneshot";
-        User = config.preferences.user.name;
+      # ~/.pi is bound only once the data volume opens (data-lock.nix), which
+      # would hide links hjem made at boot. So link the preset in after the
+      # bind, at the fixed /etc path, which each switch repoints.
+      systemd.services.pi-agent-preset = {
+        # multi-user.target too, so a switch starts it on an already-open
+        # volume; the condition skips it at boot, before the unlock.
+        wantedBy = [piMount geminiMount "multi-user.target"];
+        after = [piMount geminiMount];
+        unitConfig.ConditionPathIsMountPoint = ["${home}/.pi" "${home}/.gemini"];
+        path = [pkgs.jq];
+        serviceConfig = {
+          Type = "oneshot";
+          User = config.preferences.user.name;
+        };
+        script = ''
+          mkdir -p ${home}/.pi/agent
+          for d in extensions skills agents; do
+            t=${home}/.pi/agent/$d
+            [ -e "$t" ] && [ ! -L "$t" ] && mv "$t" "$t.bak-$(date +%s)"
+            ln -sfn /etc/pi-agent/$d "$t"
+          done
+          # agy has no per-session hooks: add the subagent Stop hook to its
+          # own hooks.json, keeping any others there. It does nothing unless
+          # pi launched that agy (PI_AGY_SENTINEL).
+          mkdir -p ${home}/.gemini/config/rules
+          ln -sfn /etc/pi-agent/agy-ponytail.md ${home}/.gemini/config/rules/ponytail.md
+          [ -s ${agyHooks} ] || echo '{}' > ${agyHooks}
+          jq --arg herdrCmd "bash '/etc/pi-agent/herdr-agy-state.sh' session" \
+            '."pi-subagent" = {Stop: [{type: "command", timeout: 10,
+              command: "${lib.getExe pkgs.python3} /etc/pi-agent/agy-on-stop.py"}]}
+            | ."herdr" = {PreInvocation: [{type: "command", timeout: 10,
+              command: $herdrCmd}]}' \
+            ${agyHooks} > ${agyHooks}.tmp
+          mv ${agyHooks}.tmp ${agyHooks}
+          [ -L ${agyMcp} ] && [ ! -e ${agyMcp} ] && rm -f ${agyMcp}
+          [ -s ${agyMcp} ] || echo '{}' > ${agyMcp}
+          jq '.mcpServers.vm = {command: "mujo-vm-mcp", args: [], disabled: false}' \
+            ${agyMcp} > ${agyMcp}.tmp
+          mv ${agyMcp}.tmp ${agyMcp}
+        '';
       };
-      script = ''
-        mkdir -p ${home}/.pi/agent
-        for d in extensions skills agents; do
-          t=${home}/.pi/agent/$d
-          [ -e "$t" ] && [ ! -L "$t" ] && mv "$t" "$t.bak-$(date +%s)"
-          ln -sfn /etc/pi-agent/$d "$t"
-        done
-        # agy has no per-session hooks: add the subagent Stop hook to its
-        # own hooks.json, keeping any others there. It does nothing unless
-        # pi launched that agy (PI_AGY_SENTINEL).
-        mkdir -p ${home}/.gemini/config/rules
-        ln -sfn /etc/pi-agent/agy-ponytail.md ${home}/.gemini/config/rules/ponytail.md
-        [ -s ${agyHooks} ] || echo '{}' > ${agyHooks}
-        jq --arg herdrCmd "bash '/etc/pi-agent/herdr-agy-state.sh' session" \
-          '."pi-subagent" = {Stop: [{type: "command", timeout: 10,
-            command: "${lib.getExe pkgs.python3} /etc/pi-agent/agy-on-stop.py"}]}
-          | ."herdr" = {PreInvocation: [{type: "command", timeout: 10,
-            command: $herdrCmd}]}' \
-          ${agyHooks} > ${agyHooks}.tmp
-        mv ${agyHooks}.tmp ${agyHooks}
-        [ -L ${agyMcp} ] && [ ! -e ${agyMcp} ] && rm -f ${agyMcp}
-        [ -s ${agyMcp} ] || echo '{}' > ${agyMcp}
-        jq '.mcpServers.vm = {command: "mujo-vm-mcp", args: [], disabled: false}' \
-          ${agyMcp} > ${agyMcp}.tmp
-        mv ${agyMcp}.tmp ${agyMcp}
-      '';
     };
   };
 }

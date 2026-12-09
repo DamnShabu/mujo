@@ -42,6 +42,7 @@ The repository defines two NixOS configurations sharing a common base. New machi
 ## Core conventions
 
 - **One folder per multi-file feature:** a feature with more than one file (module plus scripts, patches, data, checks) lives in a folder named after it inside its category, e.g. `nixos/apps/pi/`, `nixos/desktop/yami/`, `nixos/security/store-verify/`, `modules/wrappers/niri/`. Single-file features stay single files. A module whose `src` is a whole folder (`welcome.nix`, `plymouth.nix`, `tryx.nix`) sits beside it, so the folder's store hash does not include the module.
+- **Feature toggles:** `mujo.features.{gaming,minecraft,searxng,agents,discord}.enable` (declared in `nixos/core/base.nix`, default `true`) switch optional parts of `hostCommon`; each module wraps its config in `lib.mkIf`. `main` keeps them all on; the generic installer writes `false` into `_machine.nix` for those declined (as it does for Wi-Fi, Bluetooth and Mullvad).
 - **Theme palette:** All themed UI chrome reads colors from `self.theme.base00` through `self.theme.base0F`.
 - **Home configuration:** User dotfiles and home-level configuration are managed with `hjem`, not `home-manager`. `flake.nix` explicitly nulls out `impermanence`'s `home-manager` input.
 - **Wrappers:** CLI environment, `fish`, `foot`, and `niri` (with `yami-niri` patches) are packaged using `BirdeeHub/nix-wrapper-modules`.

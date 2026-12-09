@@ -21,7 +21,7 @@ Host-level NixOS configurations, partitioning, and flake checks for `main` (prim
 | File | What it does |
 | :--- | :--- |
 | `_machine.nix` | Placeholder disk/hardware file replaced by `install.sh` during installation. |
-| `configuration.nix` | Defines `nixosConfigurations.generic` (`hostCommon`, `_machine.nix`, `iwd` with `/var/lib/iwd` persisted, `40%VG` root LV). The installer copies the live USB's NetworkManager Wi-Fi (or asks for one) and writes Wi-Fi / Bluetooth / Mullvad choices into `_machine.nix` (non-defaults only). |
+| `configuration.nix` | Defines `nixosConfigurations.generic` (`hostCommon`, `_machine.nix`, `iwd` with `/var/lib/iwd` persisted, `40%VG` root LV). The installer copies the live USB's NetworkManager Wi-Fi (or asks for one) and writes Wi-Fi / Bluetooth / Mullvad / `mujo.features.*` choices into `_machine.nix` (non-defaults only). |
 | `install.sh` | Interactive TUI installer (`mujo-install`) for partitioning, LUKS2 setup, and `nixos-install`. |
 
 ## See also

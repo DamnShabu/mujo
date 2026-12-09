@@ -166,6 +166,7 @@ with open(log_p, "wb") as logf:
     c.expect(r"Set up a Wi-Fi network now", timeout=30); time.sleep(0.5); c.send("n")
     c.expect(r"Enable Bluetooth", timeout=30); time.sleep(0.5); c.send("n")
     c.expect(r"Enable Mullvad VPN", timeout=30); time.sleep(0.5); c.send("y")
+    c.expect(r"Install all apps", timeout=30); time.sleep(0.5); c.send("y")
     c.expect(r"to confirm wiping", timeout=30); time.sleep(0.5); c.send("vda\r")
     idx = c.expect([r"Reboot now\?", r"INSTALL_RC=\d+"], timeout=1500)
     if idx != 0:

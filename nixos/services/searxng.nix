@@ -52,34 +52,36 @@
       exit 1
     '';
   in {
-    systemd.user.sockets.searxng-proxy = {
-      wantedBy = ["sockets.target"];
-      unitConfig.ConditionUser = user;
-      listenStreams = ["127.0.0.1:${toString port}"];
-    };
-
-    systemd.user.services.searxng-proxy = {
-      description = "SearXNG socket proxy";
-      requires = ["searxng.service"];
-      after = ["searxng.service"];
-      serviceConfig.ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd --exit-idle-time=10min 127.0.0.1:${toString backend}";
-    };
-
-    systemd.user.services.searxng = {
-      description = "SearXNG metasearch";
-      # newuidmap/newgidmap for rootless podman.
-      path = ["/run/wrappers"];
-      unitConfig = {
-        ConditionPathExists = "!/run/mujo/data-locked";
-        # stops with the proxy, once it idles out
-        StopWhenUnneeded = true;
+    config = lib.mkIf config.mujo.features.searxng.enable {
+      systemd.user.sockets.searxng-proxy = {
+        wantedBy = ["sockets.target"];
+        unitConfig.ConditionUser = user;
+        listenStreams = ["127.0.0.1:${toString port}"];
       };
-      serviceConfig = {
-        ExecStart = start;
-        ExecStartPost = ready;
-        ExecStop = "${podman} stop searxng";
-        # The first start pulls the image.
-        TimeoutStartSec = "5min";
+
+      systemd.user.services.searxng-proxy = {
+        description = "SearXNG socket proxy";
+        requires = ["searxng.service"];
+        after = ["searxng.service"];
+        serviceConfig.ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd --exit-idle-time=10min 127.0.0.1:${toString backend}";
+      };
+
+      systemd.user.services.searxng = {
+        description = "SearXNG metasearch";
+        # newuidmap/newgidmap for rootless podman.
+        path = ["/run/wrappers"];
+        unitConfig = {
+          ConditionPathExists = "!/run/mujo/data-locked";
+          # stops with the proxy, once it idles out
+          StopWhenUnneeded = true;
+        };
+        serviceConfig = {
+          ExecStart = start;
+          ExecStartPost = ready;
+          ExecStop = "${podman} stop searxng";
+          # The first start pulls the image.
+          TimeoutStartSec = "5min";
+        };
       };
     };
   };

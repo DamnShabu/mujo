@@ -16,6 +16,7 @@
   # of the host (adb, OpenRGB). --no-map-gw: nor through
   # pasta's gateway address.
   flake.nixosModules.minecraft = {
+    lib,
     config,
     pkgs,
     ...
@@ -77,49 +78,51 @@
       text = builtins.readFile ./mujo-mc.sh;
     };
   in {
-    environment.systemPackages = [mujo-mc];
-    systemd.user.services."minecraft@" = {
-      description = "Minecraft server %i";
-      # newuidmap/newgidmap for rootless podman.
-      path = ["/run/wrappers"];
-      wants = ["playit.service"];
-      after = ["playit.service"];
-      unitConfig.ConditionPathExists = "%h/Documents/Servers/%i/run.sh";
-      serviceConfig = {
-        # Java 17 for Forge 1.20.1.
-        ExecStartPre = pod;
-        ExecStart = "${run} --name mc-%i -v %h/Documents/Servers/%i:/srv -v ${start}:/start.sh:ro -w /srv ${temurin} bash /start.sh";
-        ExecStop = "${podman} stop -t 90 mc-%i";
-        ExecStopPost = podDone;
-        # The first start pulls the image.
-        TimeoutStartSec = "5min";
-        TimeoutStopSec = "2min";
-        Restart = "on-failure";
-        RestartSec = 10;
+    config = lib.mkIf config.mujo.features.minecraft.enable {
+      environment.systemPackages = [mujo-mc];
+      systemd.user.services."minecraft@" = {
+        description = "Minecraft server %i";
+        # newuidmap/newgidmap for rootless podman.
+        path = ["/run/wrappers"];
+        wants = ["playit.service"];
+        after = ["playit.service"];
+        unitConfig.ConditionPathExists = "%h/Documents/Servers/%i/run.sh";
+        serviceConfig = {
+          # Java 17 for Forge 1.20.1.
+          ExecStartPre = pod;
+          ExecStart = "${run} --name mc-%i -v %h/Documents/Servers/%i:/srv -v ${start}:/start.sh:ro -w /srv ${temurin} bash /start.sh";
+          ExecStop = "${podman} stop -t 90 mc-%i";
+          ExecStopPost = podDone;
+          # The first start pulls the image.
+          TimeoutStartSec = "5min";
+          TimeoutStopSec = "2min";
+          Restart = "on-failure";
+          RestartSec = 10;
+        };
       };
-    };
 
-    # The agent's secret key (playit.gg → Agents → add a Docker agent) goes
-    # in ~/.config/playit/secret.
-    systemd.user.services.playit = {
-      description = "playit.gg tunnel agent";
-      path = ["/run/wrappers"];
-      unitConfig.ConditionPathExists = "%h/.config/playit/secret";
-      serviceConfig = {
-        ExecStartPre = pod;
-        ExecStart = "${run} --name playit -e SECRET_KEY_FILE=/secret -v %h/.config/playit/secret:/secret:ro ${playit} --socket-path /tmp/playitd.sock";
-        # ^ playitd 2.x defaults its IPC socket to a root-owned dir; keep-id runs it as the user.
-        ExecStop = "${podman} stop playit";
-        ExecStopPost = podDone;
-        TimeoutStartSec = "5min";
-        Restart = "on-failure";
-        RestartSec = 10;
+      # The agent's secret key (playit.gg → Agents → add a Docker agent) goes
+      # in ~/.config/playit/secret.
+      systemd.user.services.playit = {
+        description = "playit.gg tunnel agent";
+        path = ["/run/wrappers"];
+        unitConfig.ConditionPathExists = "%h/.config/playit/secret";
+        serviceConfig = {
+          ExecStartPre = pod;
+          ExecStart = "${run} --name playit -e SECRET_KEY_FILE=/secret -v %h/.config/playit/secret:/secret:ro ${playit} --socket-path /tmp/playitd.sock";
+          # ^ playitd 2.x defaults its IPC socket to a root-owned dir; keep-id runs it as the user.
+          ExecStop = "${podman} stop playit";
+          ExecStopPost = podDone;
+          TimeoutStartSec = "5min";
+          Restart = "on-failure";
+          RestartSec = 10;
+        };
       };
+
+      persistence.data.directories = [".config/playit"];
+
+      # LAN players join directly. Wired LAN only.
+      networking.firewall.interfaces.eno1.allowedTCPPorts = ports;
     };
-
-    persistence.data.directories = [".config/playit"];
-
-    # LAN players join directly. Wired LAN only.
-    networking.firewall.interfaces.eno1.allowedTCPPorts = ports;
   };
 }
