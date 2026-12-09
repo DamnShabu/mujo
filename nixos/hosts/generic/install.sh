@@ -1156,6 +1156,26 @@ unset pw pw2
 feat_note="Hardware and services for the installed system."
 open_card 5 "Features" "$MUJO_ACCENT" 15 "$feat_note"
 wifi=0 ssid="" wifi_pass="" bt=0 mullvad=0
+# NVIDIA (PCI vendor 10de, display class 03xx): NVIDIA's driver by generation,
+# from the device id: Turing (0x1e00) and newer the open module (595), Maxwell
+# to Volta the closed 580 (nixos/desktop/nvidia.nix), older stays on nouveau.
+nvidia=0 nv_open="" nv_note=""
+for d in "${MUJO_PCI_ROOT:-/sys/bus/pci/devices}"/*; do
+  [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+  case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+  nv_dev=$(cat "$d/device")
+  if ((nv_dev >= 0x1e00)); then
+    nv_open=true nv_note="Turing or newer, open module"
+  elif ((nv_dev >= 0x1340)); then
+    nv_open=false nv_note="Maxwell to Volta, driver 580"
+  else
+    nv_note="too old for NVIDIA's driver"
+  fi
+  break
+done
+if [ -n "$nv_open" ] && ui_confirm "$CARD_BORDER_ANSI" "NVIDIA GPU ($nv_note): use NVIDIA's driver?"; then
+  nvidia=1
+fi
 ui_confirm "$CARD_BORDER_ANSI" "Enable Wi-Fi (iwd)?" && wifi=1
 ask_wifi_pass() {
   err_msg=""
@@ -1210,6 +1230,8 @@ if ! ui_confirm "$CARD_BORDER_ANSI" "Install all apps (gaming, Minecraft, SearXN
 fi
 feat_off=""
 for i in "${!feats[@]}"; do [ "${feat_on[i]}" = 1 ] || feat_off+="${feat_off:+, }${feats[i]}"; done
+gpu_line="Mesa"
+if [ "$nvidia" = 1 ]; then gpu_line="NVIDIA driver ($nv_note)"; elif [ -n "$nv_note" ]; then gpu_line="NVIDIA on nouveau${nv_open:-, $nv_note}"; fi
 onoff() { if [ "$1" = 1 ]; then echo on; else echo off; fi; }
 
 # 6. Summary + typed confirmation
@@ -1222,6 +1244,7 @@ summary_lines=(
   "Layout:   tmpfs /, 40%VG system, LUKS2 encrypted data"
   "Features: Wi-Fi $(onoff "$wifi")${ssid:+ ($ssid)}, Bluetooth $(onoff "$bt"), Mullvad $(onoff "$mullvad")"
   "Apps:     ${feat_off:+all but }${feat_off:-all}"
+  "GPU:      $gpu_line"
 )
 [ "$bios" = 1 ] && summary_lines+=("Boot:     Legacy BIOS (GRUB; Secure Boot & store-verify off)")
 summary_lines+=("${confirm_warn}"$'\x1f'"${ANSI_RED}${ANSI_BOLD}${confirm_warn}${ANSI_RST}")
@@ -1264,6 +1287,9 @@ fi
 [ "$bt" = 0 ] || machine_boot+="  hardware.bluetooth.enable = true;
 "
 [ "$mullvad" = 1 ] || machine_boot+="  services.mullvad-vpn.enable = false;
+"
+[ "$nvidia" = 0 ] || machine_boot+="  services.xserver.videoDrivers = [\"nvidia\"];
+  hardware.nvidia.open = $nv_open;
 "
 for i in "${!feats[@]}"; do
   [ "${feat_on[i]}" = 1 ] || machine_boot+="  mujo.features.${feats[i]}.enable = false;

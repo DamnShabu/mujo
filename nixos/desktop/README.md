@@ -10,6 +10,7 @@ Graphical session configuration: `niri` + `yami` shell, GTK theming, `keyd` inpu
 | `gtk.nix` | Sets `adw-gtk3-dark`, `Colloid-Dark` icons, and `Bibata-Modern-Classic` cursor for GTK3/GTK4. |
 | `keyd.nix` | Remaps `leftmeta` tap to `f13` (`XF86Tools`) for the launcher while keeping hold as `Super`. |
 | `notifications.nix` | Installs `pkgs.libnotify` (`notify-send`). |
+| `nvidia.nix` | When `videoDrivers` has `nvidia` (installer, NVIDIA GPU): VRAM kept over suspend, legacy 580 for the closed module, niri's VRAM-pool profile. |
 | `plymouth.nix` | Enables Plymouth with the `nixos-mac-style` theme and `monocraft-nerd` font. |
 | `plymouth/` | `nixos-mac-style.plymouth` theme definition and `images/` boot animation frames. |
 | `welcome.nix` | Packages and enables the user `welcome` service for first-boot setup. |

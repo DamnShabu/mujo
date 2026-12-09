@@ -24,6 +24,9 @@
               networking.wireless.iwd.enable = false;
               hardware.bluetooth.enable = true;
               services.mullvad-vpn.enable = false;
+              # the open module compiles against this kernel (unfree: built locally)
+              services.xserver.videoDrivers = ["nvidia"];
+              hardware.nvidia.open = true;
             }
           ];
         })

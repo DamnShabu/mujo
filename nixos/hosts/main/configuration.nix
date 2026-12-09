@@ -53,6 +53,7 @@
       self.nixosModules.yami
       self.nixosModules.welcome
       self.nixosModules.keyd
+      self.nixosModules.nvidia
 
       # Mujo 2.0 Security Architecture Subsystems
       self.nixosModules.security-baseline
