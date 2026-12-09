@@ -50,7 +50,13 @@
     };
 
     devShells.default = pkgs.mkShell {
-      shellHook = config.pre-commit.installationScript;
+      # The hook execs pre-commit (and its bash/python) by store path; rooted
+      # beside the config symlink, or the next GC breaks every commit.
+      shellHook =
+        config.pre-commit.installationScript
+        + ''
+          nix-store --add-root "$(git rev-parse --git-common-dir)/pre-commit-gcroot" --realise ${config.pre-commit.settings.package} >/dev/null
+        '';
       packages = config.pre-commit.settings.enabledPackages;
     };
   };

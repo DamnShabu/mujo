@@ -6,7 +6,6 @@ Per-application NixOS modules, Flatpak declarations, `pi` coding agent extension
 
 | File | What it does |
 | :--- | :--- |
-| `brave-origin.nix` | Installs `pkgs.brave-origin` and persists `.config/BraveSoftware` and `.cache/BraveSoftware` (unused on `main`). |
 | `flatpak/catalog.json` | App catalog offered by the welcome wizard and consumed by `picked.nix`. |
 | `discord.nix` | Installs `dev.vencord.Vesktop` via Flatpak with Wayland and GPU-only overrides. |
 | `flatpak/flatpak.nix` | Configures Flathub, base Flatpak packages (`Zed`, `Warehouse`, `PrismLauncher`), and weekly updates. |

@@ -13,6 +13,24 @@
     checks = lib.optionalAttrs (system == "x86_64-linux") {
       hostMain = self.nixosConfigurations.main.config.system.build.toplevel;
       hostGeneric = self.nixosConfigurations.generic.config.system.build.toplevel;
+      # Every installer choice flipped from its default (_machine.nix lines it
+      # can write): a module that leans on a disabled feature fails here, not
+      # on someone's install.
+      hostGenericMinimal =
+        (self.nixosConfigurations.generic.extendModules {
+          modules = [
+            {
+              mujo.features = lib.genAttrs ["gaming" "minecraft" "searxng" "agents" "discord"] (_: {enable = false;});
+              networking.wireless.iwd.enable = false;
+              hardware.bluetooth.enable = true;
+              services.mullvad-vpn.enable = false;
+            }
+          ];
+        })
+        .config
+        .system
+        .build
+        .toplevel;
       # Built, not just evaluated: a shellcheck finding in install.sh broke the
       # package while the flake check stayed green, and cache-push then pushed
       # nothing, so installs compiled yami from source.

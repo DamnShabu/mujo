@@ -43,6 +43,8 @@ download-buffer-size = 268435456"
 export NIX_CONFIG="$nix_cfg"
 
 LOG_FILE="/tmp/mujo-install.log"
+# demo runs unprivileged: a root-owned log from a real run must not stop it
+[ "$DEMO" = 1 ] && LOG_FILE=$(mktemp /tmp/mujo-demo-log.XXXXXX)
 : > "$LOG_FILE"
 
 step="startup"
