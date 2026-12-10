@@ -117,6 +117,10 @@
           buildInputs = builtins.filter (p: !builtins.elem p [prev.gst_all_1.gst-plugins-base prev.gst_all_1.gst-plugins-bad]) o.buildInputs;
           mesonFlags = o.mesonFlags ++ ["-Dmedia-gstreamer=disabled"];
         });
+        # From unmodified nixpkgs (cache.nixos.org): with the gtk4 above its
+        # qtwebengine missed the cache (ffmpeg -> sdl3 -> zenity -> gtk4) and
+        # built for hours. Costs a second Qt/ffmpeg in the closure instead.
+        amethyst-mod-manager = (import prev.path {inherit (prev.stdenv.hostPlatform) system;}).amethyst-mod-manager;
         buildFHSEnvBubblewrap = final.callPackage (final.path + "/pkgs/build-support/build-fhsenv-bubblewrap") {
           callPackage = pkg: args:
             final.callPackage pkg (

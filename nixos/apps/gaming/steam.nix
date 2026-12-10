@@ -17,6 +17,12 @@
         "org.freedesktop.Platform.VulkanLayer.MangoHud//26.08"
       ];
 
+      # Amethyst Mod Manager's staging (catalog.json): its deployed mods are
+      # symlinks into here. Granted whole, because Amethyst's own per-game
+      # grant breaks on a ':' in the name ("Hollow Knight: Silksong" is cut
+      # to "Hollow Knight", flatpak's mode separator) and re-asked every launch.
+      services.flatpak.overrides."com.valvesoftware.Steam".Context.filesystems = ["~/Games/Amethyst"];
+
       # No org.freedesktop.Flatpak bus access (`flatpak-spawn --host`, a full
       # sandbox escape). The Context.talk-names line that tried to grant it was
       # never applied (bus names belong under "Session Bus Policy"), so the
