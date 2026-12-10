@@ -1163,7 +1163,7 @@ nvidia=0 nv_open="" nv_note=""
 for d in "${MUJO_PCI_ROOT:-/sys/bus/pci/devices}"/*; do
   [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
   case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
-  nv_dev=$(cat "$d/device")
+  nv_dev=$(cat "$d/device") nv_slot=${d##*/}
   if ((nv_dev >= 0x1e00)); then
     nv_open=true nv_note="Turing or newer, open module"
   elif ((nv_dev >= 0x1340)); then
@@ -1175,6 +1175,27 @@ for d in "${MUJO_PCI_ROOT:-/sys/bus/pci/devices}"/*; do
 done
 if [ -n "$nv_open" ] && ui_confirm "$CARD_BORDER_ANSI" "NVIDIA GPU ($nv_note): use NVIDIA's driver?"; then
   nvidia=1
+fi
+# A laptop (a battery) with a built-in Intel/AMD GPU too: PRIME offload
+# (nixos/desktop/nvidia.nix) from their bus ids, "0000:01:00.0" -> "PCI:1:0:0".
+# shortcut: PCI domain 0 assumed; a dGPU behind another domain needs PCI:bus@domain:dev:fn by hand.
+nv_prime=""
+pci_id() {
+  local _dom bus dev fn
+  IFS=':.' read -r _dom bus dev fn <<<"$1"
+  echo "PCI:$((16#$bus)):$((16#$dev)):$((16#$fn))"
+}
+if [ "$nvidia" = 1 ] && compgen -G "${MUJO_POWER_ROOT:-/sys/class/power_supply}/BAT*" >/dev/null; then
+  for d in "${MUJO_PCI_ROOT:-/sys/bus/pci/devices}"/*; do
+    case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+    case "$(cat "$d/vendor" 2>/dev/null)" in
+      0x8086) nv_prime="intelBusId" ;;
+      0x1002) nv_prime="amdgpuBusId" ;;
+      *) continue ;;
+    esac
+    nv_prime+=" $(pci_id "${d##*/}") $(pci_id "$nv_slot")"
+    break
+  done
 fi
 ui_confirm "$CARD_BORDER_ANSI" "Enable Wi-Fi (iwd)?" && wifi=1
 ask_wifi_pass() {
@@ -1231,7 +1252,7 @@ fi
 feat_off=""
 for i in "${!feats[@]}"; do [ "${feat_on[i]}" = 1 ] || feat_off+="${feat_off:+, }${feats[i]}"; done
 gpu_line="Mesa"
-if [ "$nvidia" = 1 ]; then gpu_line="NVIDIA driver ($nv_note)"; elif [ -n "$nv_note" ]; then gpu_line="NVIDIA on nouveau${nv_open:-, $nv_note}"; fi
+if [ "$nvidia" = 1 ]; then gpu_line="NVIDIA driver ($nv_note)${nv_prime:+, PRIME offload}"; elif [ -n "$nv_note" ]; then gpu_line="NVIDIA on nouveau${nv_open:-, $nv_note}"; fi
 onoff() { if [ "$1" = 1 ]; then echo on; else echo off; fi; }
 
 # 6. Summary + typed confirmation
@@ -1291,6 +1312,12 @@ fi
 [ "$nvidia" = 0 ] || machine_boot+="  services.xserver.videoDrivers = [\"nvidia\"];
   hardware.nvidia.open = $nv_open;
 "
+if [ -n "$nv_prime" ]; then
+  read -r k igpu dgpu <<<"$nv_prime"
+  machine_boot+="  hardware.nvidia.prime.$k = \"$igpu\";
+  hardware.nvidia.prime.nvidiaBusId = \"$dgpu\";
+"
+fi
 for i in "${!feats[@]}"; do
   [ "${feat_on[i]}" = 1 ] || machine_boot+="  mujo.features.${feats[i]}.enable = false;
 "

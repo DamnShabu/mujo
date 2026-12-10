@@ -27,6 +27,9 @@
               # the open module compiles against this kernel (unfree: built locally)
               services.xserver.videoDrivers = ["nvidia"];
               hardware.nvidia.open = true;
+              # a hybrid laptop: PRIME offload + RTD3 (nixos/desktop/nvidia.nix)
+              hardware.nvidia.prime.intelBusId = "PCI:0:2:0";
+              hardware.nvidia.prime.nvidiaBusId = "PCI:1:0:0";
             }
           ];
         })

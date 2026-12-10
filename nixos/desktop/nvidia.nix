@@ -8,9 +8,21 @@
     config,
     lib,
     ...
-  }: {
+  }: let
+    prime = config.hardware.nvidia.prime;
+    # The installer sets the bus ids on a laptop with a built-in GPU too.
+    hybrid = prime.nvidiaBusId != "" && (prime.intelBusId != "" || prime.amdgpuBusId != "");
+  in {
     config = lib.mkIf config.hardware.nvidia.enabled {
       hardware.nvidia = {
+        # PRIME offload: the built-in GPU draws the desktop, the NVIDIA one
+        # runs what `nvidia-offload <cmd>` starts (Vulkan games pick it
+        # themselves). Idle, it powers off (RTD3, Turing and newer: the open
+        # module); without that it drew power all the time.
+        # upstream mkDefault-s it to reverseSync; one notch above that
+        prime.offload.enable = lib.mkOverride 999 hybrid;
+        prime.offload.enableOffloadCmd = lib.mkDefault hybrid;
+        powerManagement.finegrained = lib.mkDefault (hybrid && config.hardware.nvidia.open);
         # The closed module is only picked for Maxwell to Volta, which the
         # current branch (595) dropped; 580 is their last.
         package = lib.mkIf (!config.hardware.nvidia.open) (lib.mkDefault config.boot.kernelPackages.nvidiaPackages.legacy_580);
