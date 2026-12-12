@@ -116,6 +116,7 @@ All 14 modules in `nixos/security/` are imported by `hostCommon` in `nixos/hosts
 | `security.mujo.devices.iommuPassthrough` | `false` | `devices.nix` | Adds `iommu=pt` when `dmaProtection` is also `true` |
 | `security.mujo.audit.enable` | `true` | `baseline.nix` | `auditd` rules and `vulnix`/`lynis` profiles |
 | `security.mujo.privacy.enable` | `true` | `baseline.nix` | Network identifier minimization |
+| `security.mujo.privacy.genericMachineId` | `true` | `privacy.nix` | Shared `/etc/machine-id` on every install, not persisted |
 | `security.mujo.privacy.dnsOverTls` | `false` | `privacy.nix` | Forces `DNSOverTLS=yes` in `systemd-resolved` (off for Mullvad) |
 | `security.mujo.mineral.enable` | `security.mujo.enable` | `mineral.nix` | Enables the tuned `nix-mineral` compatibility preset |
 

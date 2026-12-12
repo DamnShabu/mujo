@@ -20,7 +20,42 @@
       '';
     };
 
+    options.security.mujo.privacy.genericMachineId = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Give /etc/machine-id the same value on every mujō install (Whonix's
+        shared ID) instead of a random one kept in /persist.
+
+        The machine ID is a stable, unique, never-rotated identifier that any
+        process, Flatpak apps included, can read and send home; Electron and
+        Chromium apps, game launchers and crash reporters do. A shared value
+        tells them nothing about which machine this is. networkd and its DHCP
+        client DUID are moved off it below (DUIDType = "link-layer"), so two
+        mujō machines on one LAN do not collide.
+      '';
+    };
+
     config = lib.mkIf (cfg.enable && cfg.privacy.enable) (lib.mkMerge [
+      (lib.mkIf cfg.privacy.genericMachineId {
+        # impermanence.nix stops persisting /etc/machine-id when this is on.
+        environment.etc."machine-id".text = "b08dfa6083e7567a1921a715000001fb\n";
+        # networkd derives its DHCP DUID from the machine ID by default; with a
+        # shared ID every mujō host would present the same client identifier.
+        # The MAC (link-layer) is already visible to the LAN, so it adds nothing.
+        systemd.network.config = {
+          dhcpV4Config.DUIDType = "link-layer";
+          dhcpV6Config.DUIDType = "link-layer";
+        };
+      })
+
+      (lib.mkIf config.networking.wireless.iwd.enable {
+        # iwd's equivalent of NetworkManager's "stable-ssid" below: a MAC per
+        # network, derived from a host secret, so the factory address never
+        # goes out over Wi-Fi and a given network still sees one device.
+        networking.wireless.iwd.settings.General.AddressRandomization = "network";
+      })
+
       # ── networkd ────────────────────────────────────────────────────────
       #
       # The host moved from NetworkManager to networkd, and every

@@ -33,6 +33,11 @@
         enable = true;
         args = ["-S" "warning"];
       };
+      # The repo is public: refuse commits that carry a private key or a
+      # token-shaped string before they reach history, where only a rewrite
+      # and force-push can take them back out.
+      detect-private-keys.enable = true;
+      ripsecrets.enable = true;
     };
 
     devShells.default = pkgs.mkShell {

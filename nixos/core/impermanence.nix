@@ -5,6 +5,13 @@
     ...
   }: let
     cfg = config.persistence;
+    # security-privacy pins /etc/machine-id to a shared value; then there is
+    # nothing machine-specific to keep.
+    sec = config.security.mujo or {};
+    sharedMachineId =
+      (sec.enable or false)
+      && (sec.privacy.enable or false)
+      && (sec.privacy.genericMachineId or false);
   in {
     imports = [
       inputs.impermanence.nixosModules.impermanence
@@ -56,8 +63,8 @@
               ]
               ++ cfg.directories;
             files =
-              [
-                "/etc/machine-id"
+              lib.optional (!sharedMachineId) "/etc/machine-id"
+              ++ [
                 {
                   file = "/var/keys/secret_file";
                   parentDirectory = {mode = "u=rwx,g=,o=";};
