@@ -33,7 +33,7 @@ flowchart LR
 - **DNS:** While Mullvad is active, the Mullvad daemon manages DNS and blocks ads, trackers, and malware. DNS-over-TLS in `systemd-resolved` defaults to off so it does not conflict with Mullvad during tunnel transitions. LLMNR and MulticastDNS are disabled.
 - **SearXNG:** The `pi` agent's `web_search` tool queries a socket-activated rootless Podman SearXNG instance on `127.0.0.1:8888` (isolated with `pasta --no-map-gw`, stopping after 10 idle minutes). Queries still leave the machine to upstream search engines through Mullvad; Wikipedia, Wikidata, and OSM engines stay disabled so no `contact_url` User-Agent is sent.
 - **Flatpak and Nix updates:** A weekly Flatpak timer updates apps, runtimes, and Mesa GL extensions from `dl.flathub.org`. Nix itself sends no usage telemetry; system rebuilds fetch closures from configured substituters.
-- **Telemetry and AI tools:** `geoclue2` is disabled. There is no global analytics opt-out variable, and `pi` sends prompts and code to its configured model vendors, so treat agent sessions as attributable. Brave (`brave-origin`) is installed without a declaratively managed profile or sandbox.
+- **Telemetry and AI tools:** `geoclue2` is disabled. There is no global analytics opt-out variable, and `pi` sends prompts and code to its configured model vendors, so treat agent sessions as attributable. Brave (`brave-origin`) has no managed profile or sandbox, but managed policies turn off P3A, the stats ping, Web Discovery and metrics reporting, and limit WebRTC to the public interface so sites never see the LAN address.
 
 ## Network-layer controls
 
@@ -44,6 +44,8 @@ flowchart LR
 | IPv6 interface IDs | Yes | RFC 7217 `stable-privacy` instead of MAC-derived IDs |
 | LLMNR and mDNS | Yes | Disabled in `systemd-resolved` |
 | DNS-over-TLS | Off by default | Enable only on hosts without Mullvad |
+| Machine ID | Yes | `/etc/machine-id` is the same shared value on every install (Whonix's), not persisted; DHCP DUIDs use the MAC instead |
+| iwd Wi-Fi MAC | When iwd is on | `AddressRandomization = "network"`: a stable per-network MAC, never the factory one |
 | NetworkManager MAC and connectivity | Inactive | `stable` / `stable-ssid` MACs and connectivity checks off when NM is enabled |
 
 ## Logs, sudo, and crash dumps
@@ -63,6 +65,7 @@ Unencrypted `/persist/system` logs must not capture decrypted secrets:
 | Mullvad VPN | `nixos/services/mullvad.nix` | `auto_connect = true`, `lockdown_mode = true`, `allow_lan = true`, `block_ads`, `block_trackers`, `block_malware` |
 | SearXNG search | `nixos/services/searxng.nix`, `nixos/apps/pi-searxng-search.ts` | Rootless Podman on `127.0.0.1:8888`, `--network pasta:--no-map-gw`, 10 min idle stop |
 | Flatpak updates | `nixos/apps/flatpak.nix` | Weekly `nix-flatpak` update timer against `dl.flathub.org` |
-| AI tools and browser | `nixos/apps/pi.nix`, `nixos/apps/brave-origin.nix` | `pi` agent config and `brave-origin` package |
+| Machine ID | `nixos/security/privacy.nix`, `nixos/core/impermanence.nix` | `security.mujo.privacy.genericMachineId = true`, `DUIDType = "link-layer"` |
+| AI tools and browser | `nixos/apps/pi.nix`, `nixos/apps/brave-origin.nix` | `pi` agent config; `brave-origin` with `/etc/brave/policies/managed/mujo-privacy.json` |
 | Journal and geolocation | `nixos/hosts/main/_hardware-and-services.nix` | `SystemMaxUse = "200M"`, `geoclue2` disabled |
 | Sudo and core dumps | `nixos/security/users.nix`, `nixos/security/storage.nix` | No `log_input`/`log_output`, `Storage = "none"`, PAM hard `core = 0` |
