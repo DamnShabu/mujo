@@ -24,3 +24,15 @@ reports/
 research_notes/
 .Trash-*/
 .obsidian/
+# Credentials never belong in this public repo (pre-commit also runs
+# detect-private-keys and ripsecrets; see modules/flake/dev.nix).
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*.kdbx
+.netrc
