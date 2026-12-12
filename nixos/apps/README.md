@@ -6,12 +6,13 @@ Per-application NixOS modules, Flatpak declarations, `pi` coding agent extension
 
 | File | What it does |
 | :--- | :--- |
-| `brave-origin.nix` | Installs `pkgs.brave-origin` and persists `.config/BraveSoftware` and `.cache/BraveSoftware`. |
+| `brave-origin.nix` | Installs `pkgs.brave-origin`, writes its managed privacy policies, and persists `.config/BraveSoftware` and `.cache/BraveSoftware`. |
 | `catalog.json` | App catalog offered by the welcome wizard and consumed by `picked.nix`. |
 | `discord.nix` | Installs `dev.vencord.Vesktop` via Flatpak with Wayland and GPU-only overrides. |
 | `flatpak.nix` | Configures Flathub, base Flatpak packages (`Zed`, `Warehouse`, `PrismLauncher`), and weekly updates. |
 | `gaming.nix` | Configures GameMode, `gamescope`, `mangohud`, and `wfhelper` AppImage wrapper. |
 | `herdr.nix` | Installs `herdr` terminal multiplexer with generated read-only `herdr-config.toml`. |
+| `metadata-scrub.nix` | Installs `mat2`, `exiftool` and `mujo-scrub` (CLI plus an "Open With > Remove metadata" entry) that saves metadata-free copies. |
 | `pi-agents/` | Agent prompt files (`researcher.md`, `scout.md`, `worker.md`) for `agy` subagents. |
 | `pi-agy-on-stop-check.py` | Offline self-check for `pi-agy-on-stop.py`. |
 | `pi-agy-on-stop.py` | `agy` Stop hook that hands subagent results back to `pi` via `PI_AGY_SENTINEL`. |

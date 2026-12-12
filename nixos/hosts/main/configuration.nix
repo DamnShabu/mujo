@@ -34,6 +34,7 @@
       self.nixosModules.vm-mcp
       self.nixosModules.herdr
       self.nixosModules.brave-origin
+      self.nixosModules.metadata-scrub
       self.nixosModules.discord
       self.nixosModules.picked
       self.nixosModules.steam
