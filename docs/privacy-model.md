@@ -52,6 +52,11 @@ flowchart LR
 
 Photos, PDFs, office documents and media carry metadata that can name or locate you: GPS coordinates and camera serials in EXIF, author names and revision history in documents. `mujo-scrub FILE...` (or **Open With > Remove metadata** in the file manager) runs `mat2` and saves `NAME.cleaned.EXT` beside each original, which it never modifies. `exiftool FILE` shows what a file still carries.
 
+It also happens automatically on copy. The `mujo-scrub-clipboard` user service watches the clipboard: when files are copied (a file manager's **Copy**), it writes scrubbed copies to `$XDG_RUNTIME_DIR/mujo-scrubbed` (RAM only, pruned after 6 hours, gone at logout) and swaps the clipboard over to them, so pasting into a browser upload, chat or mail sends the clean file. Originals are never modified. Files over 256 MiB, unsupported formats and folders pass through unchanged.
+
+- **Not covered:** drag and drop (Wayland hands the drop directly to the target app, so nothing in between can rewrite it), browser **Choose file** dialogs, and raw image data copied from inside an app.
+- **Side effect:** pasting into the file manager also yields the clean copy. Run `mujo-scrub-clipboard off` to pause it for the session, and `on` to resume it. Set `security.mujo.privacy.scrubClipboard = false` to disable it.
+
 ## Browser user agent
 
 mujō does not spoof Brave's user agent. Brave already sends Chromium's reduced user agent, the same frozen string as every Chrome user on Linux. A custom string would no longer match what the browser reveals through Client Hints, JavaScript APIs and its TLS handshake, and that mismatch is itself a rare, trackable signal. Shields' default fingerprinting protection randomizes canvas, audio and WebGL readouts per site instead.
@@ -76,5 +81,5 @@ Unencrypted `/persist/system` logs must not capture decrypted secrets:
 | Machine ID | `nixos/security/privacy.nix`, `nixos/core/impermanence.nix` | `security.mujo.privacy.genericMachineId = true`, `DUIDType = "link-layer"` |
 | AI tools and browser | `nixos/apps/pi.nix`, `nixos/apps/brave-origin.nix` | `pi` agent config; `brave-origin` with `/etc/brave/policies/managed/mujo-privacy.json` |
 | Journal and geolocation | `nixos/hosts/main/_hardware-and-services.nix` | `SystemMaxUse = "200M"`, `geoclue2` disabled |
-| Metadata scrubbing | `nixos/apps/metadata-scrub.nix` | `mujo-scrub` wrapper around `mat2`, `exiftool`, "Remove metadata" desktop entry |
+| Metadata scrubbing | `nixos/apps/metadata-scrub.nix` | `mujo-scrub` wrapper around `mat2`, `exiftool`, "Remove metadata" desktop entry, `mujo-scrub-clipboard` service (`security.mujo.privacy.scrubClipboard = true`) |
 | Sudo and core dumps | `nixos/security/users.nix`, `nixos/security/storage.nix` | No `log_input`/`log_output`, `Storage = "none"`, PAM hard `core = 0` |
