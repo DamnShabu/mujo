@@ -16,7 +16,7 @@ This document walks through the tactics in dzuma's "The OPSEC Iceberg Explained"
 | Fingerprinting paradox / Tor Browser (2) | `tor-browser` is installed. Every Tor Browser user presents the same fingerprint, and its profile sits in the tmpfs home, so it is wiped at reboot as Tails would do. | It runs over Mullvad (Tor over VPN). Keep Brave for everyday logins and Tor Browser for what must not be tied to you. |
 | Disable JavaScript (3) | Tor Browser's shield menu has a **Safest** level, which turns JavaScript off. | Many sites break. Use it per task. |
 | age and minisign over PGP (3) | `age` and `minisign` are installed. | None. |
-| PRNU sensor fingerprint (4) | `mujo-photo-anon [-s PERCENT] PHOTO...` saves `NAME.anon.jpg` beside each photo: rotated upright, scaled to 50% (10 to 90), light Gaussian noise, JPEG quality 85, every tag stripped. The original is never changed. | It weakens the fingerprint but does not defeat a lab that holds other photos from your camera. For that, use a camera that is not tied to you. |
+| PRNU sensor fingerprint (4) | `mat2` (`mujo-scrub`) removes tags but not the sensor noise. `mujo-photo-anon [-s PERCENT] PHOTO...` saves `NAME.anon.jpg` beside each photo: rotated upright, scaled to 50% (10 to 90), light Gaussian noise, JPEG quality 85, every tag stripped. The original is never changed. | It weakens the fingerprint but does not defeat a lab that holds other photos from your camera. For that, use a camera that is not tied to you. |
 | SearXNG over POST (3) | `server.method: "POST"` in the local SearXNG, so queries from its web page stay out of URLs, browser history and `Referer` headers. | None. `pi`'s JSON `GET` requests still work. |
 
 After the first switch with `volatileLogs` on, the old logs are still on disk in `/persist/system/var/log`. mujō does not delete them for you. To remove them, run `sudo rm -rf /persist/system/var/log`.
@@ -36,7 +36,7 @@ After the first switch with `volatileLogs` on, the old logs are still on disk in
 | Compartmentalized identities (3) | The `guest` account, wiped on logout, plus separate browsers |
 | GrapheneOS USB rules (3) | usbguard blocks unknown USB devices except plain hubs, sticks and keyboards (`nixos/hosts/main/_usbguard.nix`) |
 | GrapheneOS auto-reboot (3) | `mujo-sentry` wipes the data key on anomalies, and suspend after 10 idle minutes drops it ([physical security](physical-security.md)) |
-| Metadata and identifiers | Shared machine ID, no DHCP hostname, IPv6 privacy addresses ([privacy model](privacy-model.md)) |
+| Eliminate metadata | `mujo-scrub` and the clipboard scrubber strip EXIF and document metadata; a shared machine ID, no DHCP hostname and IPv6 privacy addresses ([privacy model](privacy-model.md)) |
 
 ## Left to you
 
