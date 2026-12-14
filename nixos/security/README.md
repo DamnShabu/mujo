@@ -16,6 +16,7 @@ Modular security subsystems for mujō: kernel/network/user hardening, encrypted 
 | `lynis-mujo.prf` | Custom Lynis audit profile skipping FHS/NixOS-inapplicable checks. |
 | `mineral.nix` | Integrates `nix-mineral` (`compatibility` preset) tuned for impermanence and desktop use. |
 | `network.nix` | Sets firewall defaults (`allowPing = false`) and IPv4/IPv6 stack sysctls. |
+| `opsec.nix` | RAM-only journal and `/var/log`; installs Tor Browser, `age`, `minisign` and `mujo-photo-anon` (see `docs/opsec.md`). |
 | `privacy.nix` | Suppresses DHCP hostnames, enables IPv6 privacy addresses, and defines `privacy.dnsOverTls`. |
 | [sentry/](sentry/README.md) | `mujo-sentry` input-anomaly daemon for locked sessions with the data key in RAM. |
 | `storage.nix` | Disables coredumps, sets `storage.encryptedSwap`, and provides `mujo-inventory` leak auditor. |

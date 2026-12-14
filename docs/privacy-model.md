@@ -65,7 +65,7 @@ mujō does not spoof Brave's user agent. Brave already sends Chromium's reduced 
 
 Unencrypted `/persist/system` logs must not capture decrypted secrets:
 
-- **Bounded journal:** `journald` is capped at 200 MB (`SystemMaxUse = "200M"`).
+- **RAM-only logs:** The journal is volatile (`Storage = "volatile"`, `RuntimeMaxUse = "200M"`) and `/var/log` is no longer persisted, so no log reaches the unencrypted disk. Set `security.mujo.opsec.volatileLogs = false` to get persistent logs back while debugging a crash.
 - **No sudo I/O transcripts:** `sudo` omits `log_input` and `log_output` so passwords or tokens entered under `sudo` are never written to `/var/log/sudo-io`.
 - **No persistent core dumps:** `systemd-coredump` uses `Storage = "none"` and PAM sets hard `core = 0`.
 

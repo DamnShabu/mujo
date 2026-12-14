@@ -24,6 +24,8 @@
     # Update: podman pull docker.io/searxng/searxng:latest, then podman images --digests.
     image = "docker.io/searxng/searxng:latest@sha256:a7fc607aa6723f5a8982105bcc5ffba4d1b9fc7c6922a31a88d6e4cba49ef12a";
     # json for pi; no limiter or image proxy on a loopback-only instance.
+    # POST: the search page sends queries in the body, so they stay out of
+    # URLs, browser history and Referer headers (pi's GET still works).
     # ponytail: wikipedia/wikidata/osm engines stay off (they want a
     # general.contact_url, sent to the operator in the User-Agent).
     settings = pkgs.writeText "searxng-settings.yml" ''
@@ -32,6 +34,7 @@
         limiter: false
         image_proxy: false
         public_instance: false
+        method: "POST"
       search:
         formats: [html, json]
     '';

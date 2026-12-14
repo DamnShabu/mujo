@@ -12,6 +12,12 @@
       (sec.enable or false)
       && (sec.privacy.enable or false)
       && (sec.privacy.genericMachineId or false);
+    # security-opsec keeps the journal and /var/log in RAM; then /var/log
+    # must not be bound to the unencrypted /persist/system.
+    volatileLogs =
+      (sec.enable or false)
+      && (sec.opsec.enable or false)
+      && (sec.opsec.volatileLogs or false);
   in {
     imports = [
       inputs.impermanence.nixosModules.impermanence
@@ -58,9 +64,9 @@
             directories =
               [
                 "/etc/nixos"
-                "/var/log"
                 "/var/lib/nixos"
               ]
+              ++ lib.optional (!volatileLogs) "/var/log"
               ++ cfg.directories;
             files =
               lib.optional (!sharedMachineId) "/etc/machine-id"

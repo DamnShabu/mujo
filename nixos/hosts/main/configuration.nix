@@ -63,6 +63,7 @@
       self.nixosModules.security-devices
       self.nixosModules.security-audit
       self.nixosModules.security-privacy
+      self.nixosModules.security-opsec
       self.nixosModules.security-mineral
       self.nixosModules.security-store-verify
 
