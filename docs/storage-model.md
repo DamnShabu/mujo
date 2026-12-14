@@ -36,7 +36,7 @@ Modules declare state that must survive reboots using `persistence.*` options (s
 | `persistence.data.*` | `/persist/userdata` | At unlock (LUKS2) | Home files, `~/.ssh`, browser profiles, Flatpak data, GNOME keyring, `.face` |
 | `persistence.cache.*` | `/persist/usercache` | At unlock (LUKS2) | User caches, suspend `swapfile` |
 | `persistence.plain.directories` | `/persist/userplain` | At boot (plain) | Pre-unlock look (yami, foot, btop themes, welcome state) |
-| `persistence.directories` / `.files` | `/persist/system` | At boot (plain) | `/etc/nixos`, `/var/log`, `/var/lib/nixos`, host SSH keys (`/etc/machine-id` only with `genericMachineId` off) |
+| `persistence.directories` / `.files` | `/persist/system` | At boot (plain) | `/etc/nixos`, `/var/lib/nixos`, host SSH keys (`/var/log` only with `opsec.volatileLogs` off, `/etc/machine-id` only with `genericMachineId` off) |
 
 > [!WARNING]
 > `/persist/userplain`, `/persist/system`, and `/persist/passwd` live on the unencrypted `root` volume. Never store secrets in `persistence.plain` or `persistence.directories`.

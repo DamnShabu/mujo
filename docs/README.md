@@ -39,6 +39,7 @@ flowchart TD
 | [Storage model](storage-model.md) | Partitioning, LUKS2 data volume, tmpfs root, impermanence stores, suspend key-wipe, and sensitive data. |
 | [Physical security](physical-security.md) | Secure Boot with lanzaboote, firmware hardening (§2a), root encryption notes (§2b), and store verification (§2c). |
 | [Privacy model](privacy-model.md) | Minimizing unique entropy, Mullvad VPN, browser and telemetry defaults, and metadata hygiene. |
+| [OPSEC checklist](opsec.md) | Each tactic from the OPSEC iceberg, and whether mujō covers it, adds it, or leaves it to you. |
 | [Security tests](security-tests.md) | Live-system acceptance suite and red-team matrix. |
 | [Performance budget](performance-budget.md) | Boot, I/O, and runtime performance targets and trade-offs. |
 | [Glossary](../CONTEXT.md) | Alphabetical definitions of repository-specific terms. |

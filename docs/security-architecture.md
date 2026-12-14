@@ -60,7 +60,7 @@ For the full disk and subvolume layout, see the [storage model](storage-model.md
 
 ### Security modules
 
-All 14 modules in `nixos/security/` are imported by `hostCommon` in `nixos/hosts/main/configuration.nix`.
+All 15 modules in `nixos/security/` are imported by `hostCommon` in `nixos/hosts/main/configuration.nix`.
 
 | Module | Unit / Name | Purpose |
 |---|---|---|
@@ -78,6 +78,7 @@ All 14 modules in `nixos/security/` are imported by `hostCommon` in `nixos/hosts
 | `devices.nix` | `security-devices` | IOMMU/early-DMA kernel flags and `services.hardware.bolt` |
 | `audit.nix` | `security-audit` | `auditd` auth watches, `/etc/mujo/vulnix-whitelist.toml`, `/etc/lynis/mujo.prf` |
 | `privacy.nix` | `security-privacy` | DHCP hostname strip, LLMNR/mDNS off, IPv6 privacy, `dnsOverTls` option |
+| `opsec.nix` | `security-opsec` | RAM-only journal and `/var/log`, Tor Browser, `age`, `minisign`, `mujo-photo-anon` ([opsec checklist](opsec.md)) |
 
 <details>
 <summary>Full module settings, sysctls, and kernel flags</summary>
@@ -119,5 +120,8 @@ All 14 modules in `nixos/security/` are imported by `hostCommon` in `nixos/hosts
 | `security.mujo.privacy.genericMachineId` | `true` | `privacy.nix` | Shared `/etc/machine-id` on every install, not persisted |
 | `security.mujo.privacy.dnsOverTls` | `false` | `privacy.nix` | Forces `DNSOverTLS=yes` in `systemd-resolved` (off for Mullvad) |
 | `security.mujo.mineral.enable` | `security.mujo.enable` | `mineral.nix` | Enables the tuned `nix-mineral` compatibility preset |
+| `security.mujo.opsec.enable` | `security.mujo.enable` | `opsec.nix` | Master switch for the two settings below |
+| `security.mujo.opsec.volatileLogs` | `true` | `opsec.nix`, `impermanence.nix` | `Storage=volatile` journal; `/var/log` no longer persisted to `/persist/system` |
+| `security.mujo.opsec.tools` | `true` | `opsec.nix` | Installs `tor-browser`, `age`, `minisign`, `mujo-photo-anon` |
 
 </details>
